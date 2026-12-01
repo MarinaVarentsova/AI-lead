@@ -7,6 +7,8 @@ const route = readFileSync(new URL("apps/api/src/routes/manager-form.ts", root),
 const css = readFileSync(new URL("apps/web/src/index.css", root), "utf8");
 
 assert.match(widget, /role="dialog"[\s\S]*aria-modal="true"/);
+assert.match(widget, /const isDiagnosticStep = !consultationViewActive && step >= 2 && step <= 5/);
+assert.match(widget, /if \(recommendationViewActive && !consultationViewActive\)/);
 assert.match(widget, /mountBitrixManagerForm\(\s*managerWidgetRef\.current,\s*conversationId/);
 assert.match(widget, /data-testid="bitrix-manager-form"/);
 assert.doesNotMatch(widget, /mountNativeGetCourseWidget|native-getcourse-widget/);

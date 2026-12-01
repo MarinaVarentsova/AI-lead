@@ -897,7 +897,7 @@ export function ChatWidget({
 
   // ─── Diagnostic step (steps 2-5) progress ────────────────────────────────────
 
-  const isDiagnosticStep = step >= 2 && step <= 5;
+  const isDiagnosticStep = !consultationViewActive && step >= 2 && step <= 5;
   const questionNumber = isDiagnosticStep ? step - 1 : 0;
 
   if (isDiagnosticStep) {
@@ -966,7 +966,7 @@ export function ChatWidget({
     );
   }
 
-  if (recommendationViewActive) {
+  if (recommendationViewActive && !consultationViewActive) {
     return (
       <div className="chat-widget diagnostic-recommendation flex flex-col h-full min-h-0 min-w-0 overflow-hidden bg-background">
         <header className="diagnostic-launch__header consultation-chat-header px-7 flex items-center text-white shrink-0">
