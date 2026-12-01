@@ -317,7 +317,7 @@ export function ChatWidget({
     try {
       setDiagnosticSchema(await getDiagnosticSchema());
     } catch {
-      setSessionError(true);
+      setDiagnosticSchema([]);
     } finally {
       setSchemaLoading(false);
     }
@@ -388,7 +388,6 @@ export function ChatWidget({
   const handleStart = () => {
     if (
       !sessionId ||
-      diagnosticSchema.length !== 4 ||
       initializationStarted.current
     )
       return;
@@ -403,12 +402,12 @@ export function ChatWidget({
           void (async () => {
             const convId = data.conversationId;
             try {
-              await recordDiagnosticQuestion(convId, 1);
               setConversationId(convId);
               setIsTyping(false);
-              addBotMessage(diagnosticSchema[0]?.questionText ?? "");
+              setConsultantMessages([{ id: uid(), role: "bot", content: "Здравствуйте! Я Артём Экспертович, консультант ИНОБР. Помогу разобраться в программах обучения. Что Вас интересует?" }]);
+              setConsultationViewActive(true);
+              onPostDiagnosticViewChange?.("consultation");
               setStep(2);
-              showNextStep("question", false);
             } catch {
               setIsTyping(false);
               initializationStarted.current = false;
@@ -429,12 +428,10 @@ export function ChatWidget({
     if (
       step === 0 &&
       !sessionError &&
-      sessionId &&
-      !schemaLoading &&
-      diagnosticSchema.length === 4
+      sessionId
     )
       handleStart();
-  }, [step, sessionError, sessionId, schemaLoading, diagnosticSchema]);
+  }, [step, sessionError, sessionId]);
 
   const retryInitialization = () => {
     initializationStarted.current = false;
@@ -1024,11 +1021,6 @@ export function ChatWidget({
   }
 
   if (consultationViewActive) {
-    const consultantAnswerCount = consultantMessages.filter(
-      (message) => message.role === "bot",
-    ).length;
-    const questionNumber = consultantAnswerCount + 1;
-
     return (
       <div className="chat-widget diagnostic-consultation flex flex-col h-full min-h-0 min-w-0 overflow-hidden bg-background">
         <header className="diagnostic-launch__header consultation-chat-header px-7 flex items-center text-white shrink-0">
@@ -1042,12 +1034,7 @@ export function ChatWidget({
         </header>
         <main className="diagnostic-consultation__body">
           <div className="diagnostic-consultation__heading">
-            <span>Вопрос {questionNumber}</span>
-            <h1>
-              {consultantAnswerCount === 0
-                ? "Что хотите уточнить?"
-                : "Продолжим консультацию"}
-            </h1>
+            <h1>Консультация Артёма</h1>
           </div>
 
           <div className="diagnostic-consultation__history" aria-live="polite">

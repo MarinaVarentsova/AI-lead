@@ -53,7 +53,7 @@ const hardUnsupportedNo = value => /скидок нет|промокодов н�
 function intentSatisfied(intent, rawMessage, question) {
   const message = normalize(rawMessage);
   switch (intent) {
-    case "price": return includesAll(message.replace(/\s/g, ""), ["14900", "33000", "56000", "99000"]);
+    case "price": return includesAll(message.replace(/\s/g, ""), ["14880", "33000", "55980", "99000"]);
     case "payment": return /оплат|рассроч/.test(message) && hasManager(message);
     case "promo": return /скид|промокод|акци/.test(message) && hasManager(message) &&
       !/в моей базе|в базе не|по базе|источник/.test(message);
@@ -73,7 +73,7 @@ function intentSatisfied(intent, rawMessage, question) {
     case "compare": return /стройэксперт/i.test(question) ?
       /стройэксперт/.test(message) && /приемк.*квартир/.test(message) && /осмотр.*квартир/.test(message) && /экспертн.*заключ/.test(message) :
       /приемк.*квартир/.test(message) && /приемк.*ижс/.test(message) && /квартир/.test(message) && /частн.*дом/.test(message);
-    case "tariff_comparison": return includesAll(message.replace(/\s/g, ""), ["14900", "33000", "56000", "99000"]) &&
+    case "tariff_comparison": return includesAll(message.replace(/\s/g, ""), ["14880", "33000", "55980", "99000"]) &&
       /260.*академическ.*час/.test(message) && /520.*час/.test(message) && /расширенн.*комплект.*документ.*учебн.*материал/.test(message) &&
       /дополнительн.*программ.*по выбору/.test(message) && /приемк.*объект.*ижс/.test(message) &&
       !/лучший|оптимальн|для новичк|для профессионал|для судебн/.test(message);
@@ -84,7 +84,7 @@ function intentSatisfied(intent, rawMessage, question) {
     case "refund_contract": case "legal_specific": return hasManager(message);
     case "career": return /не гарантирует/.test(message) && /трудоустрой|работ|заказ|доход/.test(message);
     case "mixed": return /стоит/i.test(question) ?
-      /14900|33000|56000|99000/.test(message.replace(/\s/g, "")) && /запис|оформ/.test(message) && hasManager(message) :
+      /14880|33000|55980|99000/.test(message.replace(/\s/g, "")) && /запис|оформ/.test(message) && hasManager(message) :
       /диплом.*профессиональн.*переподготов/.test(message) && /фис фрдо/.test(message) && hasManager(message);
     default: return false;
   }

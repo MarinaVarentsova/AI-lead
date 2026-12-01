@@ -29,8 +29,10 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
       phase = "load_context";
       const dialogue = await readDialogue(tx, conversationId);
       let answers;
-      try { answers = diagnosticAnswersFromDialogue(dialogue); }
-      catch { return { status: 404, body: { error: "Diagnostic answers not found.", code: "DIAGNOSTIC_ANSWERS_NOT_FOUND" } }; }
+      if (dialogue.some(row => row.stage === "diagnostic")) {
+        try { answers = diagnosticAnswersFromDialogue(dialogue); }
+        catch { return { status: 404, body: { error: "Diagnostic answers not found.", code: "DIAGNOSTIC_ANSWERS_NOT_FOUND" } }; }
+      }
       const consultation = consultationRows(dialogue);
       const history = consultation.map(row => ({ id: row.id, role: row.speaker === "user" ? "user" as const : "assistant" as const, message: row.text }));
       const count = followUpCount(history);
@@ -43,7 +45,7 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
       req.log.info({ requestId, stage: phase, provider }, "CONSULTANT_CONTEXT_LOADED");
       phase = "load_runtime";
       const runtime = await getArtemRuntime();
-      const facts = runtime.prepare(answers, message, history);
+      const facts = answers ? runtime.prepare(answers, message, history) : runtime.prepareDialogue(message, history);
       req.log.info({ requestId, stage: phase, provider, sectionIds: facts.matchedSections.map(s => s.id),
         faqMatchUsed: Boolean(facts.faqMatch), faqMatchId: facts.faqMatch?.id, faqIntent: facts.faqMatch?.intent,
         faqPolicy: facts.faqMatch?.policy, faqSimilarity: facts.faqMatch?.similarity,
@@ -92,6 +94,10 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
     if (result.status === 200) req.log.info({ requestId: traceRequestId, stage: phase, provider, httpStatus: result.status }, "CONSULTANT_MESSAGES_SAVED");
     res.status(result.status).json(result.body);
   } catch (error) {
+    if (error instanceof Error && error.message === "SESSION_NOT_FOUND") {
+      errorCode = "SESSION_NOT_FOUND";
+      res.status(404).json({ error: errorCode, code: errorCode }); return;
+    }
     if (error instanceof DiagnosticValidationError || error instanceof ConsultantValidationError) {
       errorCode = error.code;
       res.status(400).json({ error: error.code, code: errorCode, requestId: traceRequestId }); return;

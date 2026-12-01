@@ -232,6 +232,9 @@ try {
   assert.equal(invalidNative.statusCode, 400); assert.equal(telegramBodies.length, telegramAfterNative);
   const emptySessionId = randomUUID();
   await pg.query("INSERT INTO ai_sessions(id,session_key) VALUES($1,$2)", [emptySessionId, "manager-form-empty"]);
+  const freeContext = response(); await getHandler({ params: { sessionId: emptySessionId }, log }, freeContext);
+  assert.equal(freeContext.statusCode, 200);
+  await pg.query("INSERT INTO ai_dialogue(session_id,message_order,speaker,stage,message_type,text) VALUES($1,1,'artem','diagnostic','diagnostic_question','Вопрос')", [emptySessionId]);
   const contextFailureRes = response();
   await postHandler({ params: { sessionId: emptySessionId }, body: formBody,
     headers: { cookie: "PHPSESSID5=test" }, log }, contextFailureRes);

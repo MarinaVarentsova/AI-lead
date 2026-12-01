@@ -22,6 +22,12 @@ export function createArtemRuntime(markdown: string, provider = new YandexAIProv
     provider,
     resolver,
     diagnostic: new DiagnosticResultService(provider),
+    prepareDialogue(question: string, history: ConsultantExchange[]) {
+      const input = consultant.prepare(question, { program: currentProgram("construction_expertise", question, history) });
+      input.history = history;
+      input.diagnosticContext += "\nСвободная консультация. Отвечай сначала на вопрос посетителя. Учитывай сведения из диалога, задай один уточняющий вопрос, только если без него нельзя точно ответить. Не предполагай образование, опыт и цель. По просьбе о подборе предложи одну основную программу и при необходимости одну альтернативу.";
+      return input;
+    },
     prepare(answers: DiagnosticAnswers, question: string, history: ConsultantExchange[] = []) {
       const effective = { ...answers };
       for (const turn of [...history.filter((row) => row.role === "user"), { message: question }]) {

@@ -87,12 +87,15 @@ export function commercialText(markdown: string, program: ArtemProgram, question
     const match = rows.filter(row => row[0]!.toLowerCase().startsWith(tariff.slice(0, 5)));
     if (match.length) selected = match.slice(0, 1);
   }
-  if (/9\s*330/.test(question) && program === "construction_expertise") selected = rows.filter(row => row[0] === "Премиум");
+  const paymentAmount = program === "construction_expertise" ? question.match(/\b(?:9\s*330|2\s*480)\b/)?.[0] : undefined;
+  if (paymentAmount) selected = rows.filter(row => row[2]?.replace(/\s/g, "").includes(paymentAmount.replace(/\s/g, "")));
   if (!rows.length) {
     const amounts = block.match(/\d[\d ]* ₽/g) ?? [];
     return `Стоимость программы «${title}» — ${amounts.join(", ")}.`;
   }
-  return `Стоимость программы «${title}»: ` + selected.map(row => `${row[0]} — ${row[1]}`).join("; ") + ".";
+  const asksAboutPayment = Boolean(paymentAmount) || /рассроч|плат[её]ж/i.test(question);
+  return `Стоимость программы «${title}»: ` + selected.map(row =>
+    `${row[0]} — ${row[1]}${asksAboutPayment && row[2]?.includes("×") ? `; рассрочка: ${row[2]}` : ""}`).join("; ") + ".";
 }
 
 function tariffComparisonText(markdown: string, question: string): string {
@@ -118,6 +121,20 @@ export function fallbackReply(markdown: string, program: ArtemProgram, question:
   const priceIntent = /сколько стоит|стоимость|какая цена|какие цены|цен[аыуеой]|тариф/.test(q);
   const enrollmentIntent = /как (?:записаться|поступить|попасть|начать|оформить)|куда записываться|что делать дальше/.test(q) &&
     /обуч|курс|программ|запис|поступ|оформ/.test(q);
+  if (program === "house_control") {
+    const confirmed = knowledgeSections(markdown).get(12)?.includes("3 × 30 000 ₽");
+    if (confirmed && /рассроч|оплатить частями|сколько платеж/.test(q)) {
+      return "Полная программа «Строительный контроль ИЖС» стоит 90 000 ₽. Внутренняя рассрочка — три платежа по 30 000 ₽.";
+    }
+    if (confirmed && /диплом|выда.*документ/.test(q) && !/модул/.test(q) && !priceIntent) {
+      return "После успешного завершения полной программы на 340 академических часов выдаётся диплом о профессиональной переподготовке. Сертификационное тестирование проходит отдельно.";
+    }
+    if (confirmed && (priceIntent || /купить.*модул/.test(q)) && !paymentIntent && !enrollmentIntent) {
+      if (/модул/.test(q)) return "Один модуль стоит 12 000 ₽, модуль с сертификационным тестированием — 22 000 ₽, отдельное тестирование — 15 000 ₽.";
+      if (/сертификац|тестирован/.test(q)) return "Сертификационное тестирование отдельно стоит 15 000 ₽. Вместе с одним учебным модулем — 22 000 ₽.";
+      return "Полная программа «Строительный контроль ИЖС» на 340 академических часов стоит 90 000 ₽ вместо 150 000 ₽.";
+    }
+  }
   if (tariffComparisonIntent) return tariffComparisonText(markdown, question);
   if (priceIntent && enrollmentIntent) return commercialText(markdown, program, tariffContext) +
     " Для записи и оформления обучения лучше обратиться к менеджеру. Я могу помочь с этим — воспользуйтесь кнопкой «Связаться с менеджером».";
@@ -157,7 +174,7 @@ export function fallbackReply(markdown: string, program: ArtemProgram, question:
     return "Конечно. Если появятся вопросы по программе, стоимости или документам — помогу разобраться.";
   }
   if (/посоветова/.test(q)) return BENEFITS[program] + " " + commercialText(markdown, program, tariffContext);
-  if (/дорого|стоим|стоит|(?:^|[^а-я])цен|тариф|деньг|9\s*330/.test(q)) {
+  if (/дорого|стоим|стоит|(?:^|[^а-я])цен|тариф|деньг|9\s*330|2\s*480/.test(q)) {
     const commercial = commercialText(markdown, program, tariffContext);
     return /дорого|конск|деньг|охренел/.test(q) ? commercial + " " + BENEFITS[program] : commercial;
   }

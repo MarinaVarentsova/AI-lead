@@ -97,7 +97,7 @@ function unknownProgramFactReply(question: string): string {
 export class ConsultantChatService {
   constructor(private readonly resolver: ConsultantKnowledgeResolver, private readonly provider: ConsultantAIProvider,
     private readonly markdown?: string, private readonly webResearch: ProfessionalWebResearchService = new YandexProfessionalWebResearchService()) {}
-  prepare(question: string, diagnosticContext: ConsultantDiagnosticContext): ConsultantProviderInput {
+  prepare(question: string, diagnosticContext?: ConsultantDiagnosticContext): ConsultantProviderInput {
     const safeQuestion = redactConsultantQuestion(question);
     const retrieval = this.resolver.resolve({ question: safeQuestion, diagnosticContext });
     const match = retrieval.faqMatches[0];

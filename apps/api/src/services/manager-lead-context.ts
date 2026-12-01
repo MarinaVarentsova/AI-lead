@@ -115,7 +115,9 @@ export async function buildManagerLeadContext(sessionId: string,
   if (!loaded) throw new ManagerLeadContextError("SESSION_NOT_FOUND");
   const rows = [...loaded.dialogue].sort((left, right) => left.messageOrder - right.messageOrder);
   const recommendation = rows.find(row => row.stage === "recommendation" && row.messageType === "recommendation");
-  if (!recommendation?.text.trim()) throw new ManagerLeadContextError("RECOMMENDATION_NOT_READY");
+  const freeDialogue = !rows.some(row => row.stage === "diagnostic");
+  if (!freeDialogue && !recommendation?.text.trim()) throw new ManagerLeadContextError("RECOMMENDATION_NOT_READY");
+  const recommendationText = recommendation?.text ?? "См. диалог консультации.";
   const diagnostic = diagnosticData(rows, sessionId, dependencies.warn);
   const consultationTranscript = rows.filter(row => row.stage === "consultation" &&
       (row.messageType === "user_question" || row.messageType === "artem_answer") &&
@@ -125,14 +127,15 @@ export async function buildManagerLeadContext(sessionId: string,
     (row.speaker === "user" || row.speaker === "artem") &&
     (row.stage === "diagnostic" || row.stage === "recommendation" || row.stage === "consultation"))
     .map(row => ({ role: row.speaker === "user" ? "user" as const : "assistant" as const, text: row.text }));
-  const program = recommendedProgram(diagnostic.codes, recommendation.text);
-  const fallback = `Рекомендована программа: ${program}. Пользователь прошёл диагностику и задал ${consultationTranscript.filter(row => row.role === "user").length} дополнительных вопросов после рекомендации. Полный диалог приложен.`;
+  const program = recommendedProgram(diagnostic.codes, recommendationText);
+  const fallback = freeDialogue ? "Свободная консультация. История диалога приложена." :
+    `Рекомендована программа: ${program}. Пользователь прошёл диагностику и задал ${consultationTranscript.filter(row => row.role === "user").length} дополнительных вопросов после рекомендации. Полный диалог приложен.`;
   let dialogSummary = fallback;
   let summarySource: "ai" | "fallback" = "fallback";
   try {
     dialogSummary = summaryText(await dependencies.summarize(MANAGER_LEAD_SUMMARY_PROMPT, {
       diagnostic: diagnostic.labels, recommendedProgram: program,
-      recommendationText: recommendation.text, transcript: consultationTranscript,
+      recommendationText, transcript: consultationTranscript,
     }));
     summarySource = "ai";
   } catch (error) {
@@ -141,8 +144,8 @@ export async function buildManagerLeadContext(sessionId: string,
     dependencies.warn({ sessionId, stage: "summary", errorCode },
       "MANAGER_LEAD_SUMMARY_FALLBACK");
   }
-  return { sessionId, recommendedProgram: program, recommendationText: recommendation.text,
+  return { sessionId, recommendedProgram: program, recommendationText,
     diagnostic: diagnostic.labels, dialogSummary, transcript, knowledgeBaseVersion: SOURCE_VERSION,
-    createdAt: (loaded.session.createdAt ?? recommendation.createdAt ?? new Date(0)).toISOString(), summarySource,
+    createdAt: (loaded.session.createdAt ?? recommendation?.createdAt ?? new Date(0)).toISOString(), summarySource,
     ...sourceAttribution(loaded.session), ...internalAttribution(loaded.managerClick) };
 }
