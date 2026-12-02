@@ -5,6 +5,7 @@ import { DiagnosticResultService } from "./diagnostic-result.service";
 import { YandexAIProvider } from "./yandex-provider";
 import type { ConsultantExchange } from "./consultant-funnel";
 import { ARTEM_SOURCE, loadArtemKnowledge } from "./artem-knowledge";
+import { redactConsultantQuestion } from "./consultant-chat.prompt";
 import { YandexProfessionalWebResearchService, type ProfessionalWebResearchService } from "./professional-web-research";
 export { loadArtemKnowledge } from "./artem-knowledge";
 export const followUpCount = (history: ConsultantExchange[]) => history.filter((row) => row.role === "user").length;
@@ -16,8 +17,11 @@ export function createArtemRuntime(markdown: string, provider = new YandexAIProv
     const input = consultant.prepare(question, context);
     input.history = history;
     if (isExplicitSourceLinkRequest(question)) {
-      const previous = [...history].reverse().find(row => row.role === "user" && classifyProfessionalIntent(row.message).professionalWebEligible);
-      if (previous) input.professional = { ...classifyProfessionalIntent(previous.message), kbSufficient: false };
+      const previous = [...history].reverse().find(row => row.role === "user");
+      if (previous) {
+        const topic = classifyProfessionalIntent(redactConsultantQuestion(previous.message));
+        if (topic.professionalWebEligible) input.professional = { ...topic, kbSufficient: false };
+      }
     }
     return input;
   }
