@@ -97,6 +97,7 @@ for (const technicalField of ["result.summary", "result.currentArea", "result.cu
 }
 assert.match(widget, /focusRequest\.target === "question"\s*\? "end"/);
 assert.match(widget, /ref=\{scrollRef\} className="diagnostic-consultation__history"/);
+assert.match(widget, /<p ref=\{[^}]*consultationReplyTextRef[^}]*\}>\s*\{message.content\}/, "anchor the viewport to the actual reply text");
 assert.ok(widget.includes('role="status" className="diagnostic-consultation__loading"'));
 assert.ok(css.includes('height: calc(var(--chat-viewport-height, 100dvh) * .88)'));
 const gate = createQuestionFocusGate();
