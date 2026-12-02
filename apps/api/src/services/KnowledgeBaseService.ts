@@ -1,5 +1,5 @@
-/** Canonical v4.6 source for legacy API readers as well as the shared Artem runtime. */
-import { loadArtemKnowledge } from "../ai/artem-knowledge";
+/** Canonical source for legacy API readers as well as the shared Artem runtime. */
+import { ARTEM_SOURCE, loadArtemKnowledge } from "../ai/artem-knowledge";
 import path from "path";
 import { logger } from "../lib/logger";
 
@@ -27,7 +27,7 @@ export interface KnowledgeBaseStatus {
 
 const KNOWLEDGE_BASE_SOURCE: KnowledgeSource = "file";
 
-const KNOWLEDGE_FILE_NAME = "artem_unified_knowledge_base_v4_6.md";
+
 
 /**
  * Resolve the knowledge base file path relative to the workspace root,
@@ -41,7 +41,7 @@ function resolveKnowledgeFilePath(): string {
     ? path.resolve(process.cwd(), "../..")
     : process.cwd();
 
-  return path.resolve(workspaceRoot, "knowledge", "inobr", KNOWLEDGE_FILE_NAME);
+  return path.resolve(workspaceRoot, "knowledge", "inobr", ARTEM_SOURCE);
 }
 
 // ─── Service ─────────────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ class KnowledgeBaseService {
 
     return [
       {
-        id: "artem-v4.6",
+        id: ARTEM_SOURCE,
         title: "ИНОБР Knowledge Base",
         content,
         category: "general",
