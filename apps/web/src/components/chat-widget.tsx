@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Send,
@@ -282,6 +282,8 @@ export function ChatWidget({
   const managerClickRecording = useRef<Promise<void> | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const consultationUserRef = useRef<HTMLElement>(null);
+  const consultationReplyTextRef = useRef<HTMLParagraphElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentQuestionRef = useRef<HTMLDivElement>(null);
   const diagnosticResultRef = useRef<HTMLDivElement>(null);
@@ -344,7 +346,7 @@ export function ChatWidget({
   }, []);
 
   const chatVisible = step > 0;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scrollRef.current) return;
     const controller = createChatScroll(scrollRef.current);
     scrollController.current = controller;
@@ -352,17 +354,17 @@ export function ChatWidget({
       controller.dispose();
       scrollController.current = null;
     };
-  }, [chatVisible]);
+  }, [chatVisible, consultationViewActive]);
 
   // Explicit actions and newly delivered answers focus their semantic block after render.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusRequest) return;
     const targets = {
       question: currentQuestionRef.current,
       result: diagnosticResultRef.current,
       input: postDiagnosticInputRef.current,
-      user: latestUserMessageRef.current,
-      assistant: latestAssistantMessageRef.current,
+      user: consultationUserRef.current ?? latestUserMessageRef.current,
+      assistant: consultationReplyTextRef.current ?? latestAssistantMessageRef.current,
       contact: contactFormRef.current,
       limit: limitCtaRef.current,
     };
@@ -1028,39 +1030,38 @@ export function ChatWidget({
             <img src={INOBR_LOGO_SRC} alt="Институт непрерывного образования" />
           </div>
           <div className="diagnostic-launch__brand-copy">
-            <h2 id="consultation-title">Подбор направления обучения</h2>
+            <h1 id="consultation-title">Консультация Артёма</h1>
             <p>Стройэксперт</p>
           </div>
         </header>
         <main className="diagnostic-consultation__body">
-          <div className="diagnostic-consultation__heading">
-            <h1>Консультация Артёма</h1>
-          </div>
-
-          <div className="diagnostic-consultation__history" aria-live="polite">
+          <div ref={scrollRef} className="diagnostic-consultation__history" role="log" aria-label="Переписка" tabIndex={0}>
             {consultantMessages.map((message) => (
               <article
                 key={message.id}
+                ref={message === consultantMessages.at(-1) && message.role === "user" ? consultationUserRef : undefined}
                 className={`diagnostic-consultation__message diagnostic-consultation__message--${message.role}`}
               >
                 <strong>
                   {message.role === "user" ? "Ваш вопрос" : "Артём Экспертович"}
                 </strong>
-                <p>{message.content}</p>
+                <p ref={message === consultantMessages.at(-1) && message.role === "bot" ? consultationReplyTextRef : undefined}>
+                  {message.content}
+                </p>
               </article>
             ))}
-            {consultantLoading && (
-              <div role="status" className="diagnostic-consultation__loading">
-                <Loader2 aria-hidden="true" /> Готовим ответ Артёма...
-              </div>
-            )}
           </div>
+          {consultantLoading && (
+            <div role="status" className="diagnostic-consultation__loading">
+              <Loader2 aria-hidden="true" /> Артём печатает…
+            </div>
+          )}
 
           <div className="diagnostic-consultation__composer">
             <Textarea
               ref={postDiagnosticInputRef}
               value={questionDraft}
-              disabled={consultantLoading}
+              readOnly={consultantLoading}
               maxLength={1000}
               onChange={(event) => setQuestionDraft(event.target.value)}
               onKeyDown={(event) => {
