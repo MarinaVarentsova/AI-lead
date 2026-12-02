@@ -2,16 +2,20 @@
 export function createChatScroll(viewport: HTMLElement) {
   let readingHistory = false;
   let frame = 0;
+  const nearEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 8;
   const interrupt = () => { readingHistory = true; cancelAnimationFrame(frame); };
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.offsetX >= viewport.clientWidth) interrupt();
+  };
   const onKey = (event: KeyboardEvent) => {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) interrupt();
   };
   const onScroll = () => {
-    if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 100) readingHistory = false;
+    if (nearEnd()) readingHistory = false;
   };
   viewport.addEventListener("wheel", interrupt, { passive: true });
-  viewport.addEventListener("touchstart", interrupt, { passive: true });
-  viewport.addEventListener("pointerdown", interrupt, { passive: true });
+  viewport.addEventListener("touchmove", interrupt, { passive: true });
+  viewport.addEventListener("pointerdown", onPointerDown, { passive: true });
   viewport.addEventListener("keydown", onKey);
   viewport.addEventListener("scroll", onScroll, { passive: true });
   return {
@@ -20,14 +24,18 @@ export function createChatScroll(viewport: HTMLElement) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (!target?.isConnected || readingHistory) return;
+        if (block === "start" && viewport.contains(target)) {
+          viewport.scrollTop += target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 4;
+          return;
+        }
         target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block });
       });
     },
     dispose() {
       cancelAnimationFrame(frame);
       viewport.removeEventListener("wheel", interrupt);
-      viewport.removeEventListener("touchstart", interrupt);
-      viewport.removeEventListener("pointerdown", interrupt);
+      viewport.removeEventListener("touchmove", interrupt);
+      viewport.removeEventListener("pointerdown", onPointerDown);
       viewport.removeEventListener("keydown", onKey);
       viewport.removeEventListener("scroll", onScroll);
     },
