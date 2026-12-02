@@ -13,6 +13,8 @@ globalThis.requestAnimationFrame = fn => { scheduled = fn; return 1; };
 globalThis.cancelAnimationFrame = () => { scheduled = undefined; };
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 const viewport = { scrollTop: 0, scrollHeight: 2000, clientHeight: 600,
+  contains: target => target.inConversation === true,
+  getBoundingClientRect: () => ({ top: 100 }),
   addEventListener(event, fn) { listeners.set(event, fn); }, removeEventListener(event) { listeners.delete(event); } };
 const target = name => ({ isConnected: true, scrollIntoView(options) { calls.push({ name, ...options }); } });
 const controller = createChatScroll(viewport);
@@ -28,17 +30,28 @@ controller.schedule(target("next-question-options"), true, "end"); scheduled();
 assert.deepEqual(calls.at(-1), { name: "next-question-options", behavior: "smooth", block: "end" });
 const actionCallCount = calls.length;
 listeners.get("wheel")();
-controller.schedule(target("incoming-answer"), false); scheduled();
+controller.schedule(target("incoming-answer"), false); scheduled?.();
 assert.equal(calls.length, actionCallCount, "do not interrupt manual history reading");
 controller.schedule(target("explicit-question"), true); scheduled();
 assert.equal(calls.at(-1).name, "explicit-question");
 controller.schedule(target("incoming-answer"), false); scheduled();
 assert.equal(calls.at(-1).name, "incoming-answer");
-controller.schedule(target("cancelled"), false); listeners.get("touchstart")();
+controller.schedule({ ...target("long reply"), inConversation: true, getBoundingClientRect: () => ({top: 404}) }, true);
+assert.equal(viewport.scrollTop, 300, "align a long reply at the start of the local history pane");
+viewport.scrollTop = 120;
+listeners.get("scroll")();
+controller.schedule(target("while reading earlier replies"));
+assert.equal(scheduled, undefined, "moving up in the pane preserves the reading position");
+viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+listeners.get("scroll")();
+controller.schedule(target("after returning to the bottom"));
+scheduled();
+assert.equal(calls.at(-1).name, "after returning to the bottom");
+controller.schedule(target("cancelled"), false); listeners.get("touchmove")();
 assert.equal(scheduled, undefined, "touch cancels pending focus");
-controller.schedule(null, true); scheduled();
+controller.schedule(null, true); scheduled?.();
 const count = calls.length;
-controller.schedule({ ...target("unmounted"), isConnected: false }, true); scheduled(); assert.equal(calls.length, count);
+controller.schedule({ ...target("unmounted"), isConnected: false }, true); scheduled?.(); assert.equal(calls.length, count);
 controller.dispose(); assert.equal(listeners.size, 0); assert.equal(scheduled, undefined);
 const widget = read("apps/web/src/components/chat-widget.tsx");
 const css = read("apps/web/src/index.css");
@@ -82,7 +95,11 @@ assert.ok(card.includes("result.recommendation"));
 for (const technicalField of ["result.summary", "result.currentArea", "result.currentRole", "result.education", "result.targetTasks"]) {
   assert.ok(!card.includes(technicalField), `${technicalField} is not rendered`);
 }
-assert.ok(widget.includes('focusRequest.target === "question" ? "end"'));
+assert.match(widget, /focusRequest\.target === "question"\s*\? "end"/);
+assert.match(widget, /ref=\{scrollRef\} className="diagnostic-consultation__history"/);
+assert.match(widget, /<p ref=\{[^}]*consultationReplyTextRef[^}]*\}>\s*\{message.content\}/, "anchor the viewport to the actual reply text");
+assert.ok(widget.includes('role="status" className="diagnostic-consultation__loading"'));
+assert.ok(css.includes('height: calc(var(--chat-viewport-height, 100dvh) * .88)'));
 const gate = createQuestionFocusGate();
 for (const [answered, next, options] of [[0, 1, 5], [1, 2, 6], [2, 3, 6]]) {
   gate.afterAnswer(next);
@@ -96,7 +113,7 @@ assert.ok(widget.includes("questionFocusGate.current.afterOptionsRender"));
 for (const [width, height] of [[360,800],[390,844],[430,932],[768,1024],[1024,768],[1280,800],[1440,900],[1920,1080]]) {
   const marginX = width < 640 ? 0 : 40;
   const marginY = width < 640 ? 0 : 32;
-  const modalHeight = width < 640 ? height : Math.min(600, height - marginY);
+  const modalHeight = width < 640 ? height : width < 900 ? Math.min(600, height - marginY) : height * 0.88;
   const modalWidth = width < 640 ? width : Math.min(1150, width - marginX);
   assert.ok(modalHeight > 0);
   assert.ok(modalWidth + marginX <= width);
