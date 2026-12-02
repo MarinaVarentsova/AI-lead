@@ -99,9 +99,9 @@ try {
   assert.equal(catalog.length, 27);
   assert.ok(!catalog.some(s => s.sources.includes("6.3") || s.sources.includes("8.2") || s.sources.includes("16.5")));
   assert.ok(catalog.find(s => s.id === "house_control").content.includes("сопровождению строительства частного дома по этапам"));
-  assert.ok(catalog.find(s => s.id === "prices").content.includes("14 880 ₽"));
+  assert.ok(catalog.find(s => s.id === "prices").content.includes("14 900 ₽"));
   assert.ok(catalog.find(s => s.id === "prices").content.includes("33 000 ₽"));
-  assert.ok(catalog.find(s => s.id === "prices").content.includes("55 980 ₽"));
+  assert.ok(catalog.find(s => s.id === "prices").content.includes("56 000 ₽"));
   assert.ok(catalog.find(s => s.id === "prices").content.includes("99 000 ₽"));
   assert.ok(catalog.find(s => s.id === "tariff_comparison").content.includes("Сравнение тарифов — отдельный intent"));
   assert.ok(catalog.find(s => s.id === "financing").content.includes("образовательный кредит"));
