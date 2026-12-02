@@ -57,8 +57,8 @@ const knowledgeHeadings = (knowledge: string) => knowledge.match(/^#{1,3} .+$/gm
 const validSection = (section: string, headings: string[]) => headings.includes(section) ||
   (/^Добавить (?:после|в) (#[^:]+):?\s*.+/i.test(section) && headings.some(heading => section.includes(heading)));
 const layers: Record<Area, string> = {
-  knowledge_base: "knowledge/inobr/artem_unified_knowledge_base_v4_6.md",
-  behavior_instruction: "knowledge/inobr/artem_unified_knowledge_base_v4_6.md — поведенческие разделы",
+  knowledge_base: "knowledge/inobr/artem_inobr_knowledge_base_v2.md",
+  behavior_instruction: "knowledge/inobr/artem_inobr_knowledge_base_v2.md — поведенческие разделы",
   diagnostic_rules: "packages/domain/src/diagnostic/",
   consultant_prompt: "apps/api/src/ai/consultant-chat.prompt.ts",
   retrieval: "packages/domain/src/consultant/",
