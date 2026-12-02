@@ -434,6 +434,8 @@
 @media (min-width: 900px) {
   .consultation-modal--consultation {
     height: calc(var(--chat-viewport-height, 100dvh) * .88);
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) 290px;
   }
 }
