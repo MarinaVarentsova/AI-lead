@@ -283,7 +283,7 @@ export function ChatWidget({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const consultationUserRef = useRef<HTMLElement>(null);
-  const consultationReplyRef = useRef<HTMLElement>(null);
+  const consultationReplyTextRef = useRef<HTMLParagraphElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentQuestionRef = useRef<HTMLDivElement>(null);
   const diagnosticResultRef = useRef<HTMLDivElement>(null);
@@ -364,7 +364,7 @@ export function ChatWidget({
       result: diagnosticResultRef.current,
       input: postDiagnosticInputRef.current,
       user: consultationUserRef.current ?? latestUserMessageRef.current,
-      assistant: consultationReplyRef.current ?? latestAssistantMessageRef.current,
+      assistant: consultationReplyTextRef.current ?? latestAssistantMessageRef.current,
       contact: contactFormRef.current,
       limit: limitCtaRef.current,
     };
@@ -1039,15 +1039,15 @@ export function ChatWidget({
             {consultantMessages.map((message) => (
               <article
                 key={message.id}
-                ref={message.id === consultantMessages.at(-1)?.id
-                  ? message.role === "bot" ? consultationReplyRef : consultationUserRef
-                  : undefined}
+                ref={message === consultantMessages.at(-1) && message.role === "user" ? consultationUserRef : undefined}
                 className={`diagnostic-consultation__message diagnostic-consultation__message--${message.role}`}
               >
                 <strong>
                   {message.role === "user" ? "Ваш вопрос" : "Артём Экспертович"}
                 </strong>
-                <p>{message.content}</p>
+                <p ref={message === consultantMessages.at(-1) && message.role === "bot" ? consultationReplyTextRef : undefined}>
+                  {message.content}
+                </p>
               </article>
             ))}
           </div>
