@@ -60,7 +60,9 @@ export function diagnosticProgram(facts: DiagnosticFactsPacket): ArtemProgram {
 export function currentProgram(initial: ArtemProgram, question: string, history: ConsultantExchange[]): ArtemProgram {
   let selected = initial;
   for (const turn of [...history.filter(row => row.role === "user"), { message: question }]) {
-    selected = explicitProgram(turn.message) ?? selected;
+    // ИЖС in the full tariff name belongs to Стройэксперт.
+    const productText = turn.message.replace(/премиум\s*(?:\+|плюс|с)\s*ижс/gi, "Стройэксперт");
+    selected = explicitProgram(productText) ?? selected;
   }
   return selected;
 }
@@ -82,10 +84,14 @@ export function commercialText(markdown: string, program: ArtemProgram, question
   const rows = block.split("\n").filter(line => line.startsWith("|") && /₽/.test(line)).map(line =>
     line.split("|").slice(1, -1).map(cell => cell.trim())).filter(row => Boolean(row[0] && row[1]));
   let selected = rows;
-  const tariff = [...question.matchAll(/премиум\s*\+\s*ижс|премиум|средн[а-я]*|базов[а-я]*|профи|vip/gi)].at(-1)?.[0]?.toLowerCase();
+  const tariff = [...question.matchAll(/премиум(?:\s*(?:\+|плюс|с)\s*ижс)?|средн[а-я]*|базов[а-я]*|профи|vip/gi)].at(-1)?.[0]?.toLowerCase();
   if (tariff) {
-    const match = rows.filter(row => row[0]!.toLowerCase().startsWith(tariff.slice(0, 5)));
-    if (match.length) selected = match.slice(0, 1);
+    const match = rows.find(row => {
+      const name = row[0]!.toLowerCase();
+      if (tariff.startsWith("премиум")) return name === (tariff.includes("ижс") ? "премиум + ижс" : "премиум");
+      return name.startsWith(tariff.slice(0, 5));
+    });
+    if (match) selected = [match];
   }
   const paymentAmount = program === "construction_expertise" ? question.match(/\b(?:9\s*330|2\s*480)\b/)?.[0] : undefined;
   if (paymentAmount) selected = rows.filter(row => row[2]?.replace(/\s/g, "").includes(paymentAmount.replace(/\s/g, "")));
@@ -178,10 +184,12 @@ export function fallbackReply(markdown: string, program: ArtemProgram, question:
     const commercial = commercialText(markdown, program, tariffContext);
     return /дорого|конск|деньг|охренел/.test(q) ? commercial + " " + BENEFITS[program] : commercial;
   }
-  if (/образован|поступ|аттестат|диплома.*нет|диплом не|экономическ.*диплом/.test(q)) {
+  if (/образован|поступ|аттестат|диплома.*нет|диплом не|экономическ.*диплом|колледж|техникум|училищ|учусь в вузе/.test(q)) {
     if (/иностран|зарубеж/.test(q + diagnosticContext)) return "По иностранному диплому нужна индивидуальная проверка. Признание документа заранее обещать нельзя; менеджер организует проверку.";
-    if (/учусь|студент|получаю.*образован/.test(q + diagnosticContext)) return "Если вы сейчас учитесь в колледже или вузе, обучение можно начать; выпускные документы выдаются после предъявления оконченного диплома СПО или высшего образования.";
-    if (/no_higher_or_secondary_vocational|только (?:школ|аттестат)/.test(diagnosticContext + q)) return "Для «Стройэксперта» нужно СПО или высшее образование. Если сейчас у вас только школа, можно рассмотреть «Приёмку квартир» — осмотр и фиксацию дефектов; это не переподготовка строительного эксперта.";
+    if (program === "construction_expertise" && /educationStatus=(?:secondary_vocational|higher)/.test(diagnosticContext) && !/диплома.*нет|диплом не/.test(q)) return "Для поступления на «Стройэксперт» подходит диплом СПО или высшего образования любого профиля. Вашего образования достаточно. После успешного завершения программы вы получите диплом о профессиональной переподготовке.";
+    if (/currently_studying/.test(diagnosticContext) || /(?:^|[.,!?]\s*)(?:я )?(?:сейчас )?учусь в (?:вузе|колледже|техникуме)/.test(q)) return "Начать обучение можно уже сейчас. После успешного завершения программы диплом о профессиональной переподготовке можно получить, когда вы предъявите диплом колледжа, техникума или вуза.";
+    if (/no_higher_or_secondary_vocational/.test(diagnosticContext)) return "Для выдачи диплома о профессиональной переподготовке нужен диплом колледжа, техникума или вуза. Одного школьного аттестата недостаточно. Для какой работы вам нужен документ?";
+    if (program === "construction_expertise" && /нет высшего|без высшего|высшего образования (?:у меня )?нет/.test(q)) return "Для «Стройэксперта» подойдёт диплом колледжа или техникума любой специальности. Вы окончили колледж или техникум или сейчас там учитесь?";
     if (/currently_studying/.test(diagnosticContext) || /диплома.*нет|диплом не/.test(q)) {
       if (!/окончил|получил|есть.*(?:спо|высшее)/.test(q + userHistory)) return "Вы окончили колледж или вуз, просто диплома сейчас нет под рукой, или такого образования нет?";
     }
