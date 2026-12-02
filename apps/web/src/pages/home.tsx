@@ -45,9 +45,8 @@ export default function Home() {
         <div className="consultation-overlay" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeConsultation();
         }}>
-          <section className={`consultation-modal${!diagnosticCompleted ? " consultation-modal--diagnostic" : recommendationActive
-              ? " consultation-modal--recommendation" : consultationActive
-                ? " consultation-modal--consultation" : ""}`} role="dialog" aria-modal="true" aria-labelledby="consultation-title">
+          <section className={`consultation-modal${consultationActive ? " consultation-modal--consultation" : !diagnosticCompleted ? " consultation-modal--diagnostic" : recommendationActive
+              ? " consultation-modal--recommendation" : ""}`} role="dialog" aria-modal="true" aria-labelledby="consultation-title">
             <button className="consultation-modal__close" onClick={closeConsultation} aria-label="Закрыть консультацию">
               <X aria-hidden="true" />
             </button>
@@ -107,4 +106,3 @@ export default function Home() {
     </div>
   );
 }
-
