@@ -123,7 +123,7 @@ export async function runTester(count: number, runtime: ArtemRuntime, store: Tes
       }, options);
       result.diagnosticResult = diagnostic;
       result.transcript.push({ role: "assistant", message: formatDiagnosticResult(diagnostic.result) });
-      const history: ConsultantExchange[] = [];
+      const history: ConsultantExchange[] = [...result.transcript];
       const relevant = new Map<string, { id: string; title: string; content: string }>();
       const turnMetadata: Awaited<ReturnType<ArtemRuntime["reply"]>>[] = [];
       for (const question of persona.questions) {
@@ -132,7 +132,7 @@ export async function runTester(count: number, runtime: ArtemRuntime, store: Tes
         facts.matchedSections.forEach(section => relevant.set(section.id, section));
         const response = await executeAI("consultant_generation", async () => {
           const reply = await runtime.reply(facts, history);
-          if (reply.fallbackReason && ["AI_REQUEST_TIMEOUT", "AI_REQUEST_FAILED", "AI_INVALID_RESULT"].includes(reply.fallbackReason)) {
+          if (reply.fallbackReason && reply.fallbackReason.startsWith("AI_")) {
             throw new DiagnosticAIError(reply.fallbackReason as "AI_REQUEST_TIMEOUT" | "AI_REQUEST_FAILED" | "AI_INVALID_RESULT");
           }
           return reply;

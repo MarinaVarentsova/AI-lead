@@ -10,7 +10,7 @@ export interface ConsultantProviderInput {
 }
 
 export interface ConsultantAIProvider {
-  generateConsultantReply(input: ConsultantProviderInput): Promise<string>;
+  generateConsultantReply(input: ConsultantProviderInput, instruction?: string): Promise<string>;
 }
 
 export interface ConsultantChatResponse {
