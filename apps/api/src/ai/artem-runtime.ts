@@ -1,4 +1,4 @@
-import { DiagnosticKnowledgeResolver, type DiagnosticAnswers } from "@workspace/domain/diagnostic";
+import { DiagnosticKnowledgeResolver, type DiagnosticAnswers, type EducationStatus } from "@workspace/domain/diagnostic";
 import { ConsultantKnowledgeResolver, classifyProfessionalIntent, type FaqEntry } from "@workspace/domain/consultant";
 import { ConsultantChatService, guardInternalKnowledgeDisclosure, isExplicitSourceLinkRequest } from "./consultant-chat.service";
 import { DiagnosticResultService } from "./diagnostic-result.service";
@@ -10,6 +10,25 @@ import { redactConsultantQuestion } from "./consultant-chat.prompt";
 import { YandexProfessionalWebResearchService, type ProfessionalWebResearchService } from "./professional-web-research";
 export { loadArtemFaq, loadArtemKnowledge } from "./artem-knowledge";
 export const followUpCount = (history: ConsultantExchange[]) => history.filter((row) => row.role === "user").length;
+
+function reportedEducation(question: string, history: ConsultantExchange[], initial?: string): EducationStatus | undefined {
+  let status: EducationStatus | undefined;
+  for (const message of [...history.filter(row => row.role === "user").map(row => row.message), question]) {
+    const text = message.toLowerCase().replace(/ё/g, "е");
+    const qualification = /(?:^|[.!?,]\s*|\sя\s+)(?:я\s+)?(?:закончил[аи]?|окончил[аи]?|получил[аи]? диплом)\s+([а-я]+)/.exec(text)?.[1]
+      ?? /(?:у меня (?:есть )?диплом|мой диплом)\s+([а-я]+)/.exec(text)?.[1] ?? "";
+    if (/^(?:колледж|техникум|училищ|спо)/.test(qualification) || /у меня (?:есть )?(?:спо|среднее профессиональное образование)/.test(text)) {
+      status = "secondary_vocational";
+    } else if (/^(?:вуз|университет|институт|высш)/.test(qualification) || /у меня (?:есть высшее|высшее образование)/.test(text)) {
+      status = "higher";
+    } else if (/(?:^|[,.!?]\s*|\sя\s+)(?:я\s+)?(?:сейчас\s+)?учусь\s+в\s+(?:колледже|техникуме|училище|вузе|университете|институте)/.test(text)) {
+      if (!["secondary_vocational", "higher"].includes(status ?? initial ?? "")) status = "currently_studying";
+    } else if (/у меня только (?:школа|(?:школьный )?аттестат)/.test(text)) {
+      status = "no_higher_or_secondary_vocational";
+    }
+  }
+  return status;
+}
 
 export function createArtemRuntime(markdown: string, provider = new YandexAIProvider(), faq: readonly FaqEntry[] = [],
   webResearch: ProfessionalWebResearchService = new YandexProfessionalWebResearchService()) {
@@ -23,22 +42,14 @@ export function createArtemRuntime(markdown: string, provider = new YandexAIProv
     resolver,
     diagnostic: new DiagnosticResultService(provider),
     prepareDialogue(question: string, history: ConsultantExchange[]) {
-      const input = consultant.prepare(question, { program: currentProgram("construction_expertise", question, history) });
+      const educationStatus = reportedEducation(question, history);
+      const input = consultant.prepare(question, { educationStatus, program: currentProgram("construction_expertise", question, history) });
       input.history = history;
       input.diagnosticContext += "\nСвободная консультация. Отвечай сначала на вопрос посетителя. Учитывай сведения из диалога, задай один уточняющий вопрос, только если без него нельзя точно ответить. Не предполагай образование, опыт и цель. По просьбе о подборе предложи одну основную программу и при необходимости одну альтернативу.";
       return input;
     },
     prepare(answers: DiagnosticAnswers, question: string, history: ConsultantExchange[] = []) {
-      const effective = { ...answers };
-      for (const turn of [...history.filter((row) => row.role === "user"), { message: question }]) {
-        if (/я (?:окончил|закончила?|получил).*?(?:колледж|вуз|университет|спо|высшее)|у меня есть (?:спо|высшее)/i.test(turn.message)) {
-          effective.education_status = "higher";
-        } else if (/сейчас учусь.*(?:колледж|вуз|университет)|сейчас получаю.*образован/i.test(turn.message)) {
-          effective.education_status = "currently_studying";
-        } else if (/у меня только (?:школ|аттестат)/i.test(turn.message)) {
-          effective.education_status = "no_higher_or_secondary_vocational";
-        }
-      }
+      const effective = { ...answers, education_status: reportedEducation(question, history, answers.education_status) ?? answers.education_status };
       const diagnostic = DiagnosticKnowledgeResolver.resolve(effective);
       const diagnosticTrack = diagnosticProgram(DiagnosticKnowledgeResolver.buildFactsPacket(diagnostic));
       const currentProfessional = classifyProfessionalIntent(question);
