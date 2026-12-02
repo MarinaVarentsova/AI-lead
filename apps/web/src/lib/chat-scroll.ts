@@ -2,6 +2,7 @@
 export function createChatScroll(viewport: HTMLElement) {
   let readingHistory = false;
   let frame = 0;
+  let lastTop = viewport.scrollTop;
   const nearEnd = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 8;
   const interrupt = () => { readingHistory = true; cancelAnimationFrame(frame); };
   const onPointerDown = (event: PointerEvent) => {
@@ -11,7 +12,10 @@ export function createChatScroll(viewport: HTMLElement) {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) interrupt();
   };
   const onScroll = () => {
-    if (nearEnd()) readingHistory = false;
+    const top = viewport.scrollTop;
+    if (top < lastTop - 1) readingHistory = true;
+    else if (top > lastTop + 1 && nearEnd()) readingHistory = false;
+    lastTop = top;
   };
   viewport.addEventListener("wheel", interrupt, { passive: true });
   viewport.addEventListener("touchmove", interrupt, { passive: true });
@@ -22,12 +26,14 @@ export function createChatScroll(viewport: HTMLElement) {
     schedule(target: HTMLElement | null, force = false, block: ScrollLogicalPosition = "start") {
       if (force) readingHistory = false;
       cancelAnimationFrame(frame);
+      if (!target?.isConnected || readingHistory) return;
+      if (block === "start" && viewport.contains(target)) {
+        viewport.scrollTop += target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 4;
+        lastTop = viewport.scrollTop;
+        return;
+      }
       frame = requestAnimationFrame(() => {
-        if (!target?.isConnected || readingHistory) return;
-        if (block === "start" && viewport.contains(target)) {
-          viewport.scrollTop += target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 4;
-          return;
-        }
+        if (!target.isConnected || readingHistory) return;
         target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block });
       });
     },
