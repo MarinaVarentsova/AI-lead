@@ -62,18 +62,22 @@ export class YandexAIProvider implements AIProvider, ConsultantAIProvider {
     } finally { clearTimeout(timer); }
   }
 
-  async generateConsultantReply(input: ConsultantProviderInput): Promise<string> {
+  async generateConsultantReply(input: ConsultantProviderInput, instruction?: string): Promise<string> {
     const config = readConfiguration(this.env);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(config.timeoutMs, 60000));
     try {
+      const { history = [], question, diagnosticContext, matchedSections } = selectConsultantInput(input);
+      const system = instruction === undefined ? await artemSystemPrompt(CONSULTANT_CHAT_PROMPT)
+        : `${instruction}\n\n${CONSULTANT_CHAT_PROMPT}`;
       const response = await fetch(config.url, {
         method: "POST", redirect: "error", signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: `Api-Key ${config.apiKey}` },
         body: JSON.stringify({ modelUri: config.model,
           completionOptions: { stream: false, temperature: 0.2, maxTokens: "1200" }, jsonObject: true, messages: [
-            { role: "system", text: await artemSystemPrompt(CONSULTANT_CHAT_PROMPT) },
-            { role: "user", text: JSON.stringify(selectConsultantInput(input)) },
+            { role: "system", text: system },
+            ...history.map(turn => ({ role: turn.role, text: turn.message })),
+            { role: "user", text: JSON.stringify({ question, diagnosticContext, sources: matchedSections }) },
           ] }),
       });
       if (!response.ok) throw new DiagnosticAIError("AI_REQUEST_FAILED");
