@@ -52,7 +52,7 @@ try {
   globalThis.fetch = async () => new Response("Unavailable", { status: 503 });
   const unavailable = await runtime.reply(runtime.prepareDialogue("Сколько стоит Премиум?", history), history);
   assert.equal(unavailable.fallbackReason, "AI_REQUEST_FAILED");
-  assert.doesNotMatch(unavailable.message, /₽|55 980/);
+  assert.doesNotMatch(unavailable.message, /₽|56 000/);
   console.log("PASS: complete instruction, ordered history beyond six turns, model-first routing and provider failure.");
 } finally {
   globalThis.fetch = originalFetch;
