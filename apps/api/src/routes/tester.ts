@@ -66,7 +66,7 @@ router.post("/tester/runs", async (req, res) => {
         ...process.env,
         AI_REQUEST_TIMEOUT_MS: String(TESTER_AI_TIMEOUT_MS),
       }),
-      sharedRuntime.faq, sharedRuntime.webResearch,
+      sharedRuntime.webResearch,
     );
     let generatorSource: "ai" | "fallback" | "continued" = personas ? "continued" : "ai";
     // A stopped process cannot resume its in-memory worker. The three-hour bound
@@ -92,7 +92,7 @@ router.post("/tester/runs", async (req, res) => {
           generatorSource: personas ? "continued" : "pending",
           modeSpecificSummary: "Серия выполняется",
         },
-        knowledgeVersion: runtime.resolver.resolve({ question: "Стройэксперт" }).sourceVersion,
+        knowledgeVersion: runtime.sourceVersion,
       })
       .returning();
     if (!run) throw new Error("RUN_NOT_SAVED");

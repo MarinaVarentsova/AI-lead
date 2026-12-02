@@ -45,7 +45,8 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
       req.log.info({ requestId, stage: phase, provider }, "CONSULTANT_CONTEXT_LOADED");
       phase = "load_runtime";
       const runtime = await getArtemRuntime();
-      const facts = answers ? runtime.prepare(answers, message, history) : runtime.prepareDialogue(message, history);
+      const fullHistory = dialogue.map(row => ({ role: row.speaker === "user" ? "user" : "assistant", message: row.text }));
+      const facts = answers ? runtime.prepare(answers, message, fullHistory) : runtime.prepareDialogue(message, fullHistory);
       req.log.info({ requestId, stage: phase, provider, sectionIds: facts.matchedSections.map(s => s.id),
         faqMatchUsed: Boolean(facts.faqMatch), faqMatchId: facts.faqMatch?.id, faqIntent: facts.faqMatch?.intent,
         faqPolicy: facts.faqMatch?.policy, faqSimilarity: facts.faqMatch?.similarity,
@@ -57,7 +58,8 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
       if (!user) throw new Error("SAVE_FAILED");
       phase = "generate";
       req.log.info({ requestId, stage: phase, provider }, "CONSULTANT_AI_CALL_START");
-      const response = await runtime.reply(facts, history);
+      const response = await runtime.reply(facts, fullHistory);
+      response.questionsUsed = count + 1;
       provider = response.provider;
       const webMeta = { webResearchEligible: response.webResearchEligible, webResearchUsed: response.webResearchUsed,
         webResearchIntent: response.webResearchIntent, webResearchSourceCount: response.webResearchSourceCount,
@@ -80,6 +82,9 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
       else {
         req.log.warn({ requestId, stage: phase, provider, errorCode: response.fallbackReason, ...webMeta }, "CONSULTANT_AI_CALL_FAILED");
         req.log.info({ requestId, stage: phase, provider, errorCode: response.fallbackReason, ...webMeta }, "CONSULTANT_FALLBACK_USED");
+      }
+      if (!response.isAI && response.fallbackReason?.startsWith("AI_")) {
+        throw new Error(response.fallbackReason);
       }
       phase = "save_assistant";
       const [assistant] = await appendDialogueLocked(tx, conversationId, [
@@ -105,7 +110,7 @@ router.post("/consultant-chat", async (req, res): Promise<void> => {
     errorCode = error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
       ? error.message : `CONSULTANT_${phase.toUpperCase()}_FAILED`;
     req.log.error({ requestId: traceRequestId, stage: phase, errorCode, provider, httpStatus: 500 }, "CONSULTANT_CHAT_FAILED");
-    res.status(500).json({ error: "Unable to complete consultant message.", code: errorCode, requestId: traceRequestId });
+    res.status(errorCode.startsWith("AI_") ? 503 : 500).json({ error: "Unable to complete consultant message.", code: errorCode, requestId: traceRequestId });
   } finally {
     req.log.info({ requestId: traceRequestId, stage: phase, errorCode, provider, httpStatus: res.statusCode }, "CONSULTANT_CHAT_FINISH");
   }
