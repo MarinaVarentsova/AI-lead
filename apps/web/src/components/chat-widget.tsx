@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Send,
@@ -282,7 +282,7 @@ export function ChatWidget({
   const managerClickRecording = useRef<Promise<void> | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pendingReplyRef = useRef<HTMLDivElement>(null);
+  const consultationUserRef = useRef<HTMLElement>(null);
   const consultationReplyRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentQuestionRef = useRef<HTMLDivElement>(null);
@@ -346,7 +346,7 @@ export function ChatWidget({
   }, []);
 
   const chatVisible = step > 0;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!scrollRef.current) return;
     const controller = createChatScroll(scrollRef.current);
     scrollController.current = controller;
@@ -357,13 +357,13 @@ export function ChatWidget({
   }, [chatVisible, consultationViewActive]);
 
   // Explicit actions and newly delivered answers focus their semantic block after render.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusRequest) return;
     const targets = {
       question: currentQuestionRef.current,
       result: diagnosticResultRef.current,
       input: postDiagnosticInputRef.current,
-      user: pendingReplyRef.current ?? latestUserMessageRef.current,
+      user: consultationUserRef.current ?? latestUserMessageRef.current,
       assistant: consultationReplyRef.current ?? latestAssistantMessageRef.current,
       contact: contactFormRef.current,
       limit: limitCtaRef.current,
@@ -1039,7 +1039,9 @@ export function ChatWidget({
             {consultantMessages.map((message) => (
               <article
                 key={message.id}
-                ref={message.id === consultantMessages.at(-1)?.id && message.role === "bot" ? consultationReplyRef : undefined}
+                ref={message.id === consultantMessages.at(-1)?.id
+                  ? message.role === "bot" ? consultationReplyRef : consultationUserRef
+                  : undefined}
                 className={`diagnostic-consultation__message diagnostic-consultation__message--${message.role}`}
               >
                 <strong>
@@ -1048,12 +1050,12 @@ export function ChatWidget({
                 <p>{message.content}</p>
               </article>
             ))}
-            {consultantLoading && (
-              <div ref={pendingReplyRef} role="status" className="diagnostic-consultation__loading">
-                <Loader2 aria-hidden="true" /> Артём печатает…
-              </div>
-            )}
           </div>
+          {consultantLoading && (
+            <div role="status" className="diagnostic-consultation__loading">
+              <Loader2 aria-hidden="true" /> Артём печатает…
+            </div>
+          )}
 
           <div className="diagnostic-consultation__composer">
             <Textarea
