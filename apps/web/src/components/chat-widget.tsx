@@ -282,6 +282,8 @@ export function ChatWidget({
   const managerClickRecording = useRef<Promise<void> | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingReplyRef = useRef<HTMLDivElement>(null);
+  const consultationReplyRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const currentQuestionRef = useRef<HTMLDivElement>(null);
   const diagnosticResultRef = useRef<HTMLDivElement>(null);
@@ -352,7 +354,7 @@ export function ChatWidget({
       controller.dispose();
       scrollController.current = null;
     };
-  }, [chatVisible]);
+  }, [chatVisible, consultationViewActive]);
 
   // Explicit actions and newly delivered answers focus their semantic block after render.
   useEffect(() => {
@@ -361,8 +363,8 @@ export function ChatWidget({
       question: currentQuestionRef.current,
       result: diagnosticResultRef.current,
       input: postDiagnosticInputRef.current,
-      user: latestUserMessageRef.current,
-      assistant: latestAssistantMessageRef.current,
+      user: pendingReplyRef.current ?? latestUserMessageRef.current,
+      assistant: consultationReplyRef.current ?? latestAssistantMessageRef.current,
       contact: contactFormRef.current,
       limit: limitCtaRef.current,
     };
@@ -1028,19 +1030,16 @@ export function ChatWidget({
             <img src={INOBR_LOGO_SRC} alt="Институт непрерывного образования" />
           </div>
           <div className="diagnostic-launch__brand-copy">
-            <h2 id="consultation-title">Подбор направления обучения</h2>
+            <h1 id="consultation-title">Консультация Артёма</h1>
             <p>Стройэксперт</p>
           </div>
         </header>
         <main className="diagnostic-consultation__body">
-          <div className="diagnostic-consultation__heading">
-            <h1>Консультация Артёма</h1>
-          </div>
-
-          <div className="diagnostic-consultation__history" aria-live="polite">
+          <div ref={scrollRef} className="diagnostic-consultation__history" role="log" aria-label="Переписка" tabIndex={0}>
             {consultantMessages.map((message) => (
               <article
                 key={message.id}
+                ref={message.id === consultantMessages.at(-1)?.id && message.role === "bot" ? consultationReplyRef : undefined}
                 className={`diagnostic-consultation__message diagnostic-consultation__message--${message.role}`}
               >
                 <strong>
@@ -1050,8 +1049,8 @@ export function ChatWidget({
               </article>
             ))}
             {consultantLoading && (
-              <div role="status" className="diagnostic-consultation__loading">
-                <Loader2 aria-hidden="true" /> Готовим ответ Артёма...
+              <div ref={pendingReplyRef} role="status" className="diagnostic-consultation__loading">
+                <Loader2 aria-hidden="true" /> Артём печатает…
               </div>
             )}
           </div>
@@ -1060,7 +1059,7 @@ export function ChatWidget({
             <Textarea
               ref={postDiagnosticInputRef}
               value={questionDraft}
-              disabled={consultantLoading}
+              readOnly={consultantLoading}
               maxLength={1000}
               onChange={(event) => setQuestionDraft(event.target.value)}
               onKeyDown={(event) => {
