@@ -153,7 +153,62 @@ try {
 
   const pending = randomUUID();
   await pg.query("INSERT INTO ai_sessions(id,session_key) VALUES($1,$2)", [pending, "pending-context"]);
+  assert.equal((await invoke(pending, "internal-secret")).statusCode, 200);
+  await pg.query("INSERT INTO ai_dialogue(session_id,message_order,speaker,stage,message_type,text) VALUES($1,1,'artem','diagnostic','diagnostic_question','Вопрос')", [pending]);
   assert.equal((await invoke(pending, "internal-secret")).statusCode, 409);
+
+  // Exercise the actual Bitrix form context route without submitting a lead.
+  const { default: form } = await import(new URL("apps/api/src/routes/manager-form.ts", root));
+  const { formatTelegramManagerLead } = await import(new URL("apps/api/src/services/telegram-manager-notification.ts", root));
+  const getComment = form.stack.find(layer => layer.route?.path === "/manager-form/context/:sessionId").route.stack[0].handle;
+  const freeId = randomUUID();
+  await pg.query("INSERT INTO ai_sessions(id,session_key,utm_source) VALUES($1,$2,$3)", [freeId, "free-chat", "test"]);
+  let summaryCalls = 0;
+  YandexAIProvider.prototype.generateStructured = async () => { summaryCalls++; return { summary: "Квиз" }; };
+  const quizFields = /Не указано|Не определено|См\. диалог|Сфера деятельности|Рекомендация Артёма|Диагностика:|6\. Полный диалог|Служебная запись/;
+  async function readComment() {
+    const result = response();
+    await getComment({ params: { sessionId: freeId }, log }, result);
+    assert.equal(result.statusCode, 200);
+    const { comment } = result.body;
+    assert.doesNotMatch(comment, quizFields);
+    assert.ok(comment.includes("Session ID:\n" + freeId));
+    assert.match(comment, /Версия базы знаний:/);
+    assert.match(comment, /UTM source: test/);
+    return comment;
+  }
+  const direct = await readComment();
+  assert.match(direct, /^Обращение без переписки\./);
+  assert.doesNotMatch(direct, /Полный диалог|Обсуждали/);
+  async function addTurn(order, speaker, type, text) {
+    await pg.query("INSERT INTO ai_dialogue(session_id,message_order,speaker,stage,message_type,text) VALUES($1,$2,$3,'consultation',$4,$5)",
+      [freeId, order, speaker, type, text]);
+  }
+  await addTurn(1, "user", "user_question", "Сколько стоит курс?");
+  assert.match(await readComment(), /^Полный диалог:\nПользователь: Сколько стоит курс\?/);
+  await addTurn(4, "user", "user_question", "Сколько времени займёт обучение?");
+  await addTurn(3, "artem", "internal", "Служебная запись");
+  await addTurn(2, "artem", "artem_answer", "У «Стройэксперта» есть тариф Премиум + ИЖС.");
+  await addTurn(5, "artem", "artem_answer", "Есть варианты на 260 и 520 часов.");
+  const comment = await readComment();
+  assert.match(comment, /^Обсуждали «Стройэксперт»\.\nПервое сообщение клиента: Сколько стоит курс\?\nПоследнее сообщение клиента: Сколько времени займёт обучение\?/);
+  assert.deepEqual(comment.split("Полный диалог:\n")[1].split("\n\nSession ID:")[0].split("\n\n"), [
+    "Пользователь: Сколько стоит курс?", "Артём: У «Стройэксперта» есть тариф Премиум + ИЖС.",
+    "Пользователь: Сколько времени займёт обучение?", "Артём: Есть варианты на 260 и 520 часов.",
+  ]);
+  await addTurn(6, "user", "user_question", "А приёмка квартир? " + "Подробности ".repeat(30) + "конец сообщения");
+  const free = await buildManagerLeadContext(freeId);
+  assert.equal(free.diagnostic, null);
+  assert.equal(free.summarySource, "transcript");
+  assert.equal(free.recommendedProgram, "");
+  assert.match(free.dialogSummary, /«Стройэксперт», «Приёмка квартир»/);
+  assert.match(free.dialogSummary, /…$/);
+  assert.match(await readComment(), /конец сообщения/);
+  const notification = formatTelegramManagerLead(free, { name: "", phone: "", email: "" }).join("\n");
+  assert.doesNotMatch(notification, quizFields);
+  assert.match(notification, /конец сообщения/);
+  assert.equal(summaryCalls, 0);
+  console.log("PASS: free consultations, direct forms, Bitrix transcript and attribution without quiz or AI summary.");
   console.log("PASS A-J: deterministic manager context, exact recommendation, labels, chronology, summary/fallback, protected endpoint and transcript filtering.");
 } finally {
   hooks.deregister(); await pg.close(); delete globalThis.__managerContextDb;

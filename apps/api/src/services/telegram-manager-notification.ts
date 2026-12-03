@@ -54,7 +54,7 @@ function splitLongText(value: string, limit = TELEGRAM_SAFE_MESSAGE_LENGTH): str
 
 function transcriptMessages(context: ManagerLeadContext): string[] {
   const turns = context.transcript.filter(turn => turn.role === "user" || turn.role === "assistant");
-  if (!turns.length) return ["💭 Диалог\n\nДополнительных вопросов не было."];
+  if (!turns.length) return context.diagnostic ? ["💭 Диалог\n\nДополнительных вопросов не было."] : [];
   const blocks = turns.flatMap(turn => {
     const heading = turn.role === "user" ? "👤 Пользователь" : "🤖 Артём";
     const available = TELEGRAM_SAFE_MESSAGE_LENGTH - "💭 Продолжение диалога".length - heading.length - 4;
@@ -103,15 +103,18 @@ export function formatTelegramManagerLead(context: ManagerLeadContext,
     "🆕 Новая заявка от Артёма", "",
     `👤 Имя: ${contacts.name || "—"}`, `📞 Телефон: ${contacts.phone || "—"}`,
     `✉️ Email: ${contacts.email || "—"}`, "",
-    "🎓 Рекомендованная программа:", context.recommendedProgram, "",
+    ...(context.diagnostic ? ["🎓 Рекомендованная программа:", context.recommendedProgram, ""] : []),
     "🔗 Session ID:", context.sessionId, "", "📚 KB:", context.knowledgeBaseVersion,
   ].join("\n");
-  const details = [
+  const diagnostic = context.diagnostic ? [
     "💬 Рекомендация Артёма:", context.recommendationText, "", "📋 Диагностика:",
     `Сфера: ${context.diagnostic.currentArea}`, `Роль: ${context.diagnostic.currentRole}`,
     `Образование: ${context.diagnostic.educationStatus}`, `Задача: ${context.diagnostic.targetTasks}`, "",
-    "📝 Резюме консультации:", context.dialogSummary,
-    "", "📊 Источник:", ...(sources.length ? sources : ["Прямой переход"]),
+  ] : [];
+  const details = [
+    ...diagnostic,
+    ...(context.dialogSummary ? ["📝 Резюме консультации:", context.dialogSummary, ""] : []),
+    "📊 Источник:", ...(sources.length ? sources : ["Прямой переход"]),
     ...(entry.length ? ["", "🔘 Точка входа:", ...entry] : []),
   ].join("\n");
   return [...packSections([identity, details]), ...transcriptMessages(context)];
