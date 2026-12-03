@@ -1,4 +1,4 @@
-import { ConsultantKnowledgeResolver, classifyConsultantIntent, type ConsultantDiagnosticContext } from "@workspace/domain/consultant";
+import { ConsultantKnowledgeResolver, classifyConsultantIntent, isEmploymentQuestion, type ConsultantDiagnosticContext } from "@workspace/domain/consultant";
 import type { ArtemProgram } from "@workspace/domain/diagnostic";
 import { DiagnosticAIError } from "./diagnostic-result.types";
 import { redactConsultantQuestion, selectConsultantInput } from "./consultant-chat.prompt";
@@ -253,6 +253,7 @@ export class ConsultantChatService {
     const facts = selectConsultantInput(input);
     const markdown = this.markdown ?? await loadArtemKnowledge();
     const learning = learningFacts(facts);
+    const employment = isEmploymentQuestion(facts.question);
     if (learning?.content) {
       facts.matchedSections = [{ id: "learning_support", title: "Учебный процесс и поддержка", content: learning.content },
         ...facts.matchedSections.slice(0, 4)];
@@ -300,7 +301,7 @@ export class ConsultantChatService {
     const directFactQuestion = /какой документ|что (?:я )?получу после обуч|можно (?:ли )?начать|когда (?:можно )?начать|что входит|содержан.*программ|как проходит (?:обуч|учеб)|как устроен.*(?:обуч|учеб)|как (?:я )?(?:буду )?учиться|формат обуч|обучение дистанционное|онлайн|офлайн|приезжать очно|очн(?:ые|ая|ое|ый).*?(?:занят|встреч|посещ)|другого города|другой страны|посещать институт|обучение дома|своем темпе|своём темпе|есть практика|практическ.*задани|сколько длится|продолжительность/i.test(facts.question);
     const policyMatrixQuestion = /как (?:записаться|поступить|попасть|оформить)|куда записываться|что делать дальше|скидк|промокод|акци|возврат|вернуть деньги|ближайш.*(?:старт|поток)|расписан|срок.*доступ|что такое.*(?:при[её]мк|строительн.*контрол)|что выбрать.*(?:стройэксперт|при[её]мк)|судебн.*эксперт|конкретн.*суд|(?:^|\s)сро(?:\s|[?.!,]|$)|гарант.*(?:работ|доход|заказ)|сколько.*час|чему учат/i.test(facts.question);
     const managerContactQuestion = /как со мной свяж|как связаться.*менеджер|свяжется менеджер/i.test(facts.question);
-    if (!professional?.mixedProductAndProfessional && !learning &&
+    if (!professional?.mixedProductAndProfessional && !learning && !employment &&
       (tariffComparisonQuestion || commercialQuestion || managerContactQuestion || directFactQuestion || policyMatrixQuestion)) return respond({
       message: faq?.policy === "KB" && faq.intent === "format_online_offline" ? faq.answer : consultantFallback(facts, markdown),
       isAI: false, provider: "fallback",
@@ -358,6 +359,10 @@ export class ConsultantChatService {
       if (typeof message !== "string" || !message.trim() || message.length > 6000) throw new DiagnosticAIError("AI_INVALID_RESULT");
       const offer = previous ? acceptedOffer(facts, previous) : undefined;
       const guardedMessage = houseAdmissionGuard(presentReply(guardInternalKnowledgeDisclosure(message), offer), facts);
+      if (employment && (!/ваканси|работодател|трудоустр|на[йи]м|найти работу|поиск[а-я]* работ|взять на работу|устроиться|предложени[а-я]* о работе/i.test(guardedMessage) ||
+          /(?:точно|обязательно|гарантированно) (?:найд[её]те работу|устроитесь|трудоустроитесь)|(?:мы|институт) гарантиру[а-я]* (?:вам )?(?:работу|трудоустройство)/i.test(guardedMessage))) {
+        throw new DiagnosticAIError("AI_INVALID_RESULT");
+      }
       if (learning?.content && missesLearningFacts(guardedMessage, learning)) {
         throw new DiagnosticAIError("AI_INVALID_RESULT");
       }
@@ -385,7 +390,7 @@ export class ConsultantChatService {
         genuineUnknown && !commercialUnknown ? unknownProgramFactReply(facts.question) : consultantFallback(facts, markdown));
       return respond({ message: fallbackMessage, isAI: false, provider: "fallback",
         matchedSectionIds: facts.matchedSections.map(section => section.id),
-        fallbackReason: genuineUnknown ? "INSUFFICIENT_KNOWLEDGE" : faq ? null :
+        fallbackReason: genuineUnknown ? "INSUFFICIENT_KNOWLEDGE" :
           error instanceof DiagnosticAIError ? error.code : "AI_REQUEST_FAILED" });
     }
   }
