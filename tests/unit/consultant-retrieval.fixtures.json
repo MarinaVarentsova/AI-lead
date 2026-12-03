@@ -17,7 +17,7 @@
     "question": "У меня только аттестат",
     "expected": [
       "school_restriction",
-      "apartment_acceptance"
+      "admission"
     ],
     "excluded": [
       "stroyexpert"

@@ -93,7 +93,8 @@ export class ConsultantKnowledgeResolver {
     const hasTopic = !/погод|гороскоп/.test(question) && (faqMatches.length > 0 || choice || contextualDistrust || TRAINING_TOPIC.test(question) ||
       this.sections.some(section => section.keywords.some(keyword => matches(question, keyword))));
     const intent = classifyConsultantIntent(input.question, hasTopic);
-    const school = diagnostic.educationStatus === "no_higher_or_secondary_vocational" || matches(question, "у меня только аттестат") || matches(question, "у меня только школа");
+    const school = diagnostic.educationStatus === "no_higher_or_secondary_vocational" ||
+      (!diagnostic.educationStatus && (matches(question, "у меня только аттестат") || matches(question, "у меня только школа")));
     const professional = ["higher", "secondary_vocational", "currently_studying"].includes(diagnostic.educationStatus ?? "");
     const acceptanceChoice = diagnostic.program === "acceptance_choice" || diagnostic.targetTasks === "apartment_house_acceptance";
     const explicitApartment = diagnostic.program === "apartment_acceptance" || acceptanceChoice ||
@@ -123,7 +124,10 @@ export class ConsultantKnowledgeResolver {
     if (houseControl) required.add("house_control");
     if (explicitApartment) required.add("apartment_acceptance");
     if (acceptanceChoice) required.add("house_acceptance");
-    if (school) { required.add("school_restriction"); required.add("apartment_acceptance"); }
+    if (school) {
+      required.add("school_restriction");
+      if (diagnostic.targetTasks || choice || explicitApartment) required.add("apartment_acceptance");
+    }
     const nonProfileQuestion = ["экономическ", "экономист", "непрофиль", "гуманитар", "педагог", "медицин"].some(term => matches(question, term));
     if (nonProfileQuestion && !school) {
       required.add("admission"); required.add("non_profile"); required.add("stroyexpert");
@@ -144,7 +148,7 @@ export class ConsultantKnowledgeResolver {
       const reason: string[] = hits.length ? ["question_topic"] : [];
       if (required.has(section.id)) { score += 1000; reason.push("required_related_rule"); }
       if (section.sources.some(source => faqSources.has(source))) { score += 200; reason.push("faq_kb_reference"); }
-      if (school && (section.id === "school_restriction" || section.id === "apartment_acceptance")) {
+      if (school && required.has(section.id) && (section.id === "school_restriction" || section.id === "apartment_acceptance")) {
         score += 1000; reason.push("school_guard_priority");
       }
       if (stroyPriority && section.id === "stroyexpert") { score += 30; reason.push("diagnostic_track_priority"); }
@@ -176,7 +180,7 @@ export class ConsultantKnowledgeResolver {
     // claim coverage of a professional theory question.
     const kbSufficient = requiredCoverage || (!professionalIntent.professionalWebEligible &&
       Boolean(primaryFaq && primaryFaq.similarity >= 0.65));
-    const guard = school ? "no_professional_education: Стройэксперт не рекомендовать; рассмотреть приёмку квартир." : "";
+    const guard = school ? "no_professional_education: Стройэксперт не рекомендовать. Если цель неизвестна, уточни, для какой работы нужен документ, и дождись ответа." : "";
     return {
       matchedSections: selected.map(({ section, score, reason }) => ({
         id: section.id, title: section.title, content: section.content, score, reason,
