@@ -32,12 +32,12 @@ export interface ManagerLeadContext extends SourceAttribution {
   sessionId: string;
   recommendedProgram: string;
   recommendationText: string;
-  diagnostic: { currentArea: string; currentRole: string; educationStatus: string; targetTasks: string };
+  diagnostic: { currentArea: string; currentRole: string; educationStatus: string; targetTasks: string } | null;
   dialogSummary: string;
   transcript: { role: "user" | "assistant"; text: string }[];
   knowledgeBaseVersion: string;
   createdAt: string;
-  summarySource: "ai" | "fallback";
+  summarySource: "ai" | "fallback" | "transcript";
 }
 
 interface LeadSession extends StoredSourceAttribution { id: string; createdAt: Date | null }
@@ -74,7 +74,7 @@ const answerKeys = ["current_area", "current_role", "education_status", "target_
 function diagnosticData(rows: readonly DialogueRow[], sessionId: string, warn: ManagerLeadDependencies["warn"]) {
   const answers = rows.filter(row => row.stage === "diagnostic" && row.messageType === "diagnostic_answer")
     .sort((left, right) => left.messageOrder - right.messageOrder);
-  const labels = {} as ManagerLeadContext["diagnostic"];
+  const labels = {} as NonNullable<ManagerLeadContext["diagnostic"]>;
   const codes: Partial<DiagnosticAnswers> = {};
   for (const [index, question] of DIAGNOSTIC_SCHEMA.entries()) {
     const raw = answers[index]?.text?.trim() || "Не указано";
@@ -109,6 +109,26 @@ function summaryText(value: unknown): string {
   return summary.trim();
 }
 
+// Mentioning a course in a comparison is not a recommendation or a selection.
+function consultationSummary(turns: ManagerLeadContext["transcript"]): string {
+  if (!turns.length) return "Обращение без переписки.";
+  const normalize = (text: string) => text.toLowerCase().replaceAll("ё", "е").replace(/\s+/g, " ").trim();
+  const messages = turns.map(turn => normalize(turn.text));
+  const names = [PROGRAM_NAMES.construction_expertise, PROGRAM_NAMES.apartment_acceptance,
+    PROGRAM_NAMES.house_acceptance, PROGRAM_NAMES.house_control];
+  const mentioned = names.filter(name => messages.some(message => message.includes(normalize(name))));
+  const lines = mentioned.length ? [`Обсуждали ${mentioned.map(name => `«${name}»`).join(", ")}.`] : [];
+  const client = turns.filter(turn => turn.role === "user").map(turn => turn.text.trim()).filter(Boolean);
+  const quote = (text: string) => {
+    const chars = Array.from(text.replace(/\s+/g, " "));
+    return chars.length > 180 ? chars.slice(0, 179).join("") + "…" : chars.join("");
+  };
+  if (client.length > 1) {
+    lines.push(`Первое сообщение клиента: ${quote(client[0]!)}`, `Последнее сообщение клиента: ${quote(client.at(-1)!)}`);
+  }
+  return lines.join("\n");
+}
+
 export async function buildManagerLeadContext(sessionId: string,
   dependencies: ManagerLeadDependencies = defaultDependencies): Promise<ManagerLeadContext> {
   const loaded = await dependencies.load(sessionId);
@@ -116,19 +136,27 @@ export async function buildManagerLeadContext(sessionId: string,
   const rows = [...loaded.dialogue].sort((left, right) => left.messageOrder - right.messageOrder);
   const recommendation = rows.find(row => row.stage === "recommendation" && row.messageType === "recommendation");
   const freeDialogue = !rows.some(row => row.stage === "diagnostic");
-  if (!freeDialogue && !recommendation?.text.trim()) throw new ManagerLeadContextError("RECOMMENDATION_NOT_READY");
-  const recommendationText = recommendation?.text ?? "См. диалог консультации.";
-  const diagnostic = diagnosticData(rows, sessionId, dependencies.warn);
   const consultationTranscript = rows.filter(row => row.stage === "consultation" &&
-      (row.messageType === "user_question" || row.messageType === "artem_answer") &&
-      (row.speaker === "user" || row.speaker === "artem"))
+      ((row.messageType === "user_question" && row.speaker === "user") ||
+       (row.messageType === "artem_answer" && row.speaker === "artem")))
     .map(row => ({ role: row.speaker === "user" ? "user" as const : "assistant" as const, text: row.text }));
+  const common = { sessionId, knowledgeBaseVersion: SOURCE_VERSION,
+    createdAt: (loaded.session.createdAt ?? recommendation?.createdAt ?? new Date(0)).toISOString(),
+    ...sourceAttribution(loaded.session), ...internalAttribution(loaded.managerClick) };
+  if (freeDialogue) {
+    return { ...common, diagnostic: null, recommendedProgram: "", recommendationText: "",
+      transcript: consultationTranscript, dialogSummary: consultationSummary(consultationTranscript),
+      summarySource: "transcript" };
+  }
+  if (!recommendation?.text.trim()) throw new ManagerLeadContextError("RECOMMENDATION_NOT_READY");
+  const recommendationText = recommendation.text;
+  const diagnostic = diagnosticData(rows, sessionId, dependencies.warn);
   const transcript = rows.filter(row =>
     (row.speaker === "user" || row.speaker === "artem") &&
     (row.stage === "diagnostic" || row.stage === "recommendation" || row.stage === "consultation"))
     .map(row => ({ role: row.speaker === "user" ? "user" as const : "assistant" as const, text: row.text }));
   const program = recommendedProgram(diagnostic.codes, recommendationText);
-  const fallback = freeDialogue ? "Свободная консультация. История диалога приложена." :
+  const fallback =
     `Рекомендована программа: ${program}. Пользователь прошёл диагностику и задал ${consultationTranscript.filter(row => row.role === "user").length} дополнительных вопросов после рекомендации. Полный диалог приложен.`;
   let dialogSummary = fallback;
   let summarySource: "ai" | "fallback" = "fallback";
@@ -144,8 +172,6 @@ export async function buildManagerLeadContext(sessionId: string,
     dependencies.warn({ sessionId, stage: "summary", errorCode },
       "MANAGER_LEAD_SUMMARY_FALLBACK");
   }
-  return { sessionId, recommendedProgram: program, recommendationText,
-    diagnostic: diagnostic.labels, dialogSummary, transcript, knowledgeBaseVersion: SOURCE_VERSION,
-    createdAt: (loaded.session.createdAt ?? recommendation?.createdAt ?? new Date(0)).toISOString(), summarySource,
-    ...sourceAttribution(loaded.session), ...internalAttribution(loaded.managerClick) };
+  return { ...common, recommendedProgram: program, recommendationText,
+    diagnostic: diagnostic.labels, dialogSummary, transcript, summarySource };
 }
