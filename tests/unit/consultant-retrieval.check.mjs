@@ -72,6 +72,15 @@ try {
   assert.ok(school.matchedSections.some(s => s.id === "apartment_acceptance"));
   assert.ok(!school.matchedSections.some(s => s.id === "stroyexpert"));
   assert.ok(school.contextSummary.includes("Стройэксперт не рекомендовать"));
+  const schoolOnly = resolver.resolve({ question: "У меня только школьный аттестат, сейчас нигде не учусь",
+    diagnosticContext: { educationStatus: "no_higher_or_secondary_vocational", program: "construction_expertise" } });
+  assert.ok(schoolOnly.matchedSections.some(s => s.id === "school_restriction"));
+  assert.ok(!schoolOnly.matchedSections.some(s => s.id === "apartment_acceptance"));
+  assert.match(schoolOnly.contextSummary, /уточни, для какой работы/);
+  const collegeStudent = resolver.resolve({ question: "У меня только аттестат, сейчас учусь в колледже",
+    diagnosticContext: { educationStatus: "currently_studying", program: "construction_expertise" } });
+  assert.doesNotMatch(collegeStudent.contextSummary, /no_professional_education/);
+  assert.ok(collegeStudent.matchedSections.some(s => s.id === "admission"));
   const privateResult = resolver.resolve({ question: "Иван Петров +79999999999 test@example.org @private_user. Сколько стоит обучение?",
     name: "PRIVATE_NAME", contact: { phone: "PRIVATE_PHONE" },
     diagnosticContext: { ...diagnosticContext, email: "PRIVATE_EMAIL", lead: { name: "PRIVATE_LEAD" } },
