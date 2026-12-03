@@ -1,7 +1,7 @@
 import { explicitProgram, type ArtemProgram, type DiagnosticFactsPacket } from "@workspace/domain/diagnostic";
 import type { ConsultantExchange } from "./consultant-funnel";
 import { knowledgeSections } from "./artem-knowledge";
-import { isConsultantChoiceQuestion } from "@workspace/domain/consultant";
+import { isConsultantChoiceQuestion, isContextualDistrust, isEmploymentQuestion } from "@workspace/domain/consultant";
 
 export const PROGRAM_NAMES: Record<ArtemProgram, string> = {
   construction_expertise: "Стройэксперт", apartment_acceptance: "Приёмка квартир",
@@ -115,6 +115,18 @@ function tariffComparisonText(markdown: string, question: string): string {
     ? `${known} ${TARIFF_DETAILS_CTA}` : known;
 }
 
+function employmentReply(program: ArtemProgram, userText: string): string {
+  const nonProfile = /нет строительного образования|без строительного образования|непрофильн|образование не строительное/i.test(userText);
+  const role = program === "construction_expertise" ? "помощника строительного эксперта" :
+    program === "house_control" ? "специалиста по строительному контролю" : "специалиста по приёмке";
+  const criteria = nonProfile
+    ? "Проверьте, где обязателен именно строительный диплом, а где работодатель готов рассмотреть кандидата с другим образованием."
+    : "Сравните требования к образованию и опыту с тем, что у вас уже есть.";
+  return "Институт не гарантирует трудоустройство. Решение о найме принимает работодатель. " +
+    "Посмотрите вакансии " + role + " в вашем городе. " + criteria +
+    " В сообществе выпускников можно узнать о совместных проектах и предложениях о работе.";
+}
+
 export function fallbackReply(markdown: string, program: ArtemProgram, question: string,
   history: ConsultantExchange[], diagnosticContext: string): string {
   const q = question.toLowerCase().replace(/ё/g, "е");
@@ -167,6 +179,9 @@ export function fallbackReply(markdown: string, program: ArtemProgram, question:
   }
   if (/ближайш.*(?:старт|поток)|точн.*дат.*старт|расписан|дедлайн/.test(q)) return "Точную дату ближайшего старта и расписание лучше уточнить у менеджера. Я могу помочь с этим — воспользуйтесь кнопкой «Связаться с менеджером».";
   if (/(?:^|\s)сро(?:\s|[?.!,]|$)|нострой|ноприз|специальн.*допуск/.test(q)) return MANAGER_CTA;
+  if (isEmploymentQuestion(q) && !/заказ|клиент|доход|гарант/.test(q)) {
+    return employmentReply(program, userHistory + " " + question);
+  }
   if (/(?:гарант|обещ).*?(?:работ|доход|заказ|трудоустр)|гаранти[юя] работ/.test(q) || /заказ|клиент|трудоустр/.test(q)) {
     const managerCondition = /currentRole=manager_owner/.test(diagnosticContext)
       ? " Если у компании уже есть заказчики, подрядчики или партнёры, можно начать с предложения им ограниченного круга экспертных задач."
@@ -225,5 +240,6 @@ export function fallbackReply(markdown: string, program: ArtemProgram, question:
   }
   if (explicitProgram(question) || /выбрать|подойдет|подходит|рекоменд|зачем|польз/.test(q)) return `Можно рассмотреть «${name}». ${BENEFITS[program]}`;
   if (/формат|дистанц|онлайн|офлайн|очн|приезжать|посещать институт|другого город|другой стран|проходить.*дома|своем темпе|своём темпе|нет времени/.test(q) && program === "construction_expertise") return "«Стройэксперт» проходит дистанционно на образовательной платформе, без обязательного очного посещения и ожидания общего набора. Можно заниматься в индивидуальном графике.";
-  return `По выбранной программе могу подтвердить следующее: ${BENEFITS[program]} Уточните, какой именно аспект обучения хотите разобрать.`;
+  if (isContextualDistrust(q) || /что (?:я )?смогу делать|какую работу (?:я )?буду выполнять/.test(q)) return BENEFITS[program];
+  return "Сейчас не удалось подготовить ответ на ваш вопрос. Попробуйте ещё раз чуть позже.";
 }
