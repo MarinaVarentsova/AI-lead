@@ -112,13 +112,35 @@ function previousAnswer(input: ConsultantProviderInput): string | undefined {
   }
 }
 
+function acceptedOffer(input: ConsultantProviderInput, previous: string): string | undefined {
+  const accepted = /^(?:да[, ]+)?(?:расскаж(?:и|ите)|да(?:вайте)?|подробнее|продолжай(?:те)?)(?:[, ]+пожалуйста)?[.!?]*$/i.test(input.question);
+  const reminder = /(?:ты|вы).{0,24}(?:предлож|обещал).{0,32}(?:рассказ|подробн)/i.test(input.question);
+  if (!accepted && !reminder) return undefined;
+  return previous.split(/(?<=[.!?])\s+/).reverse().find(sentence =>
+    /(?:могу|хотите|рассказ|расскаж|объясн|подробн)/i.test(sentence));
+}
+
+function presentReply(message: string, offer?: string): string {
+  const answer = message.replace(/^Поняла(?=[,.!\s])/i, "Понял");
+  if (!offer) return answer;
+  const contentOnly = /содержани|чему учат|что входит|навык|этапы осмотра/i.test(offer) &&
+    !/цен[аыуе]|стоимост|оплат|рассроч|тариф|услови|документ/i.test(offer);
+  const sentences = answer.split(/(?<=[.!?])\s+/);
+  const relevant = sentences.filter(sentence => {
+    if (/^(?:если хотите,? )?(?:я )?могу (?:ещё |также |подробнее )?(?:рассказ|объясн)/i.test(sentence)) return false;
+    if (!contentOnly) return true;
+    const payment = /^(?:стоимость (?:обучени|программ|курс)|условия рассрочки|цена курса)/i.test(sentence);
+    const referral = /менеджер/i.test(sentence) && /рассроч|срок обучени|состав тариф|выдаваемый документ|связаться с менеджером/i.test(sentence);
+    return !payment && !referral;
+  });
+  return relevant.join(" ") || answer;
+}
+
 function continuationFallback(input: ConsultantProviderInput, previous: string, markdown: string, noMatch: boolean): string {
   if (/^(?:это )?(?:мне )?не подходит[.!?]*$/i.test(input.question)) {
     return "Что именно вам не подходит в предложенном варианте?";
   }
-  const accepted = /^(?:да[, ]+)?(?:расскаж(?:и|ите)|да(?:вайте)?|подробнее|продолжай(?:те)?)(?:[, ]+пожалуйста)?[.!?]*$/i.test(input.question);
-  const reminder = /(?:ты|вы).{0,24}(?:предлож|обещал).{0,32}(?:рассказ|подробн)/i.test(input.question);
-  if ((accepted || reminder) && /(?:рассказ|расскаж|объясн|подробн)[^.!?]*(?:содержани|чему учат|что входит)/i.test(previous)) {
+  if (/содержани|чему учат|что входит/i.test(acceptedOffer(input, previous) ?? "")) {
     return consultantFallback({ ...input, question: "Что входит в программу?" }, markdown);
   }
   return noMatch ? "Какую часть нашего разговора об обучении вы хотите уточнить?" : consultantFallback(input, markdown);
@@ -241,7 +263,8 @@ export class ConsultantChatService {
       }
       let message = await this.provider.generateConsultantReply(selectConsultantInput(providerFacts));
       if (typeof message !== "string" || !message.trim() || message.length > 6000) throw new DiagnosticAIError("AI_INVALID_RESULT");
-      const guardedMessage = guardInternalKnowledgeDisclosure(message);
+      const offer = previous ? acceptedOffer(facts, previous) : undefined;
+      const guardedMessage = presentReply(guardInternalKnowledgeDisclosure(message), offer);
       if (needsDiplomaClarification(facts)) {
         const asksAboutEducation = /(?:колледж|техникум|среднее профессиональное|СПО|учитесь|такой диплом)[^.?!]*\?/i.test(guardedMessage);
         if (!asksAboutEducation || /аттестат|при[её]мк[ауи] квартир|недоступн|не можете поступить/i.test(guardedMessage)) {

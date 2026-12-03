@@ -471,6 +471,17 @@ try {
   assert.doesNotMatch(JSON.stringify(captured.history), /test@example/);
   const objection = await run({ row: freeRow, history: offerHistory, message: "мне не подходит" });
   assert.match(objection.message, /что именно.*не подходит.*\?/i);
+  const personalReply = await run({ row: freeRow, history: offerHistory, message: "мне не подходит",
+    aiReply: "Поняла. Что именно вам не подходит?" });
+  assert.equal(personalReply.message, "Понял. Что именно вам не подходит?");
+  const repeatedOffer = await run({ row: freeRow, history: interrupted, message: reminder,
+    aiReply: detailsReply + " Стоимость обучения зависит от тарифа. Точный выдаваемый документ и рассрочку уточните у менеджера. Если хотите, могу подробнее рассказать о программе." });
+  assert.equal(repeatedOffer.message, detailsReply);
+  const priceAnswer = "Стоимость обучения зависит от тарифа. Базовый стоит 28 000 ₽.";
+  const tariffHistory = [...offerHistory, { role: "user", message: "А что по оплате?" },
+    { role: "assistant", message: "Могу рассказать подробнее о стоимости обучения." }];
+  const acceptedPrice = await run({ row: freeRow, history: tariffHistory, message: "давайте", aiReply: priceAnswer });
+  assert.equal(acceptedPrice.message, priceAnswer);
   for (const message of ["Спасибо!", "Какой номер лицензии?", "Расскажи анекдот"]) {
     await run({ row: freeRow, history: offerHistory, message, aiReply: detailsReply });
     assert.equal(captured, undefined, message);
