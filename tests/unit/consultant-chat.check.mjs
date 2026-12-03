@@ -205,7 +205,7 @@ try {
       assert.ok(["diagnosticContext", "history", "matchedSections", "question", "sourceVersion"].every((key) => Object.hasOwn(input, key)));
       assert.match(input.sourceVersion, /^inobr-artem-v4\.6-faq1200-yandexweb2-/);
       if (input.faqMatch) {
-        assert.match(input.faqMatch.id, /^FAQ-/);
+        assert.match(input.faqMatch.id, /^(?:FAQ-)?\d+$/);
         assert.ok(["KB", "MANAGER", "MIXED"].includes(input.faqMatch.policy));
       }
       assert.ok(input.matchedSections.length >= 2 && input.matchedSections.length <= 5);
@@ -412,6 +412,21 @@ try {
   const clarification = await run({ row: freeRow, message: diplomaQuestion });
   assert.match(clarification.message, /колледж.*техникум.*\?/is);
   assert.doesNotMatch(clarification.message, /недоступ|при[её]мк[аиу] квартир/i);
+  for (const aiReply of [
+    "Без высшего образования программа недоступна. Рассмотрите Приёмку квартир.",
+    "Одного школьного аттестата недостаточно. Для какой работы вам нужен диплом?",
+    "Нужен диплом колледжа или техникума. Для какой работы нужен диплом?",
+  ]) {
+    const corrected = await run({ row: freeRow, message: diplomaQuestion, aiReply });
+    assert.equal(captured.question, diplomaQuestion);
+    assert.match(corrected.message, /колледж.*техникум.*учитесь\?/is);
+    assert.doesNotMatch(corrected.message, /аттестат|недоступ|при[её]мк[аиу] квартир/i);
+  }
+  const validQuestion = "Достаточно среднего профессионального образования. Вы окончили колледж или техникум?";
+  assert.equal((await run({ row: freeRow, message: diplomaQuestion, aiReply: validQuestion })).message, validQuestion);
+  const alreadyQualified = "Оконченного техникума достаточно для поступления.";
+  assert.equal((await run({ row: freeRow, message: diplomaQuestion, aiReply: alreadyQualified,
+    history: [{ role: "user", message: "Я окончил техникум" }, { role: "assistant", message: "Что вас интересует?" }] })).message, alreadyQualified);
   const diplomaHistory = [{ role: "user", message: diplomaQuestion }, { role: "assistant", message: clarification.message }];
   for (const [message, expected] of [
     ["Я окончил техникум", /достаточно.*после успешного завершения.*диплом/is],
