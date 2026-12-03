@@ -99,6 +99,54 @@ export function guardInternalKnowledgeDisclosure(message: string): string {
   return [cleaned, MANAGER_REFERRAL].filter(Boolean).join(" ");
 }
 
+// Verified facts from sections 7, 17, 19.3 and the institute's course description (§2.9).
+// A question can concern several aspects at once. These supplement retrieval, not the user's text.
+function learningFacts(input: ConsultantProviderInput) {
+  const q = input.question.toLowerCase().replace(/ё/g, "е");
+  const live = /вебинар|созвон|прям[а-я]* эфир|жив[а-я]* (?:встреч|заняти|урок|лекци)|встреч[а-я]* с преподавател/.test(q);
+  const alumni = /сообществ|выпускник|по окончании|после (?:обучения|курса|окончания|выпуска|завершения)/.test(q) &&
+    /поддерж|сопровожд|сообществ|чат|общени|консультир|помога/.test(q);
+  const teacher = /преподавател|куратор|обратн[а-я]* связ|наставник/.test(q);
+  const video = /видео|запис[ьи] (?:урок|заняти|лекци)/.test(q);
+  const time = /в какое время|во сколько|когда (?:идут|проходят) (?:уроки|занятия)|по вечерам|по выходным/.test(q);
+  if (!(live || alumni || teacher || video || time)) return undefined;
+  const expert = input.diagnosticContext.includes("program=construction_expertise");
+  const parts: string[] = [];
+  if (expert && video) parts.push("Да, на «Стройэксперте» есть видео. В личном кабинете также доступны текстовые лекции, схемы и примеры заключений.");
+  if (expert && (teacher || live)) parts.push("Во время обучения на «Стройэксперте» есть обратная связь с преподавателями и кураторами. Преподаватель проверяет итоговую работу, даёт рецензию, и замечания можно исправить.");
+  if (expert && (time || live)) parts.push("Занятия проходят дистанционно. Вы сами выбираете удобное время в пределах срока обучения.");
+  if (expert && live) parts.push("Будут ли встречи в прямом эфире и когда они проходят, лучше уточнить у менеджера.");
+  if (alumni) parts.push("После обучения можно общаться в профессиональном сообществе выпускников, обсуждать рабочие задачи, обмениваться опытом и контактами.");
+  return { live, alumni, expert, teacher, video, time, content: parts.join(" ") };
+}
+
+function missesLearningFacts(answer: string, facts: NonNullable<ReturnType<typeof learningFacts>>): boolean {
+  if (/ушли от темы|запрошенный параметр|в (?:этой|настоящей) редакции/i.test(answer)) return true;
+  if (facts.alumni && !/сообществ/i.test(answer)) return true;
+  if (!facts.expert) return false;
+  if (facts.video && (!/видео/i.test(answer) || /видео[^.?!]{0,25}(?:нет|не предусмотрен)/i.test(answer))) return true;
+  if (facts.teacher && !/обратн[а-я]* связ|куратор/i.test(answer)) return true;
+  if (facts.time && !/удобн|индивидуальн|самостоятельн|сами выбира/i.test(answer)) return true;
+  return facts.live && (!/уточн|не могу подтвердить/i.test(answer) ||
+    /^(?:да|нет)[,!.]|(?:встречи|вебинары) (?:не )?(?:проводятся|проходят|предусмотрены)|каждую неделю/i.test(answer));
+}
+
+function houseAdmissionGuard(message: string, input: ConsultantProviderInput): string {
+  if (!input.diagnosticContext.includes("program=house_acceptance")) return message;
+  const sentences = message.split(/(?<=[.!?])\s+/);
+  let changed = false;
+  const kept = sentences.filter(sentence => {
+    if (/квартир|Стройэксперт|уточн|не подтвержд/i.test(sentence)) return true;
+    const admission = /образовани|СПО|аттестат|диплом (?:вуза|колледжа)/i.test(sentence) &&
+      /требу|обязател|нуж[не]|достаточ|можно (?:поступить|учиться)|принимают|доступн/i.test(sentence);
+    if (admission) changed = true;
+    return !admission;
+  });
+  if (!changed) return message;
+  const result = kept.join(" ") || "«Приёмка ИЖС» посвящена проверке готового частного дома и фиксации недостатков.";
+  return result + " Требования к образованию для «Приёмки ИЖС» лучше уточнить у менеджера.";
+}
+
 // Older conversations can contain several automatic refusals after a valid offer.
 function previousAnswer(input: ConsultantProviderInput): string | undefined {
   const history = input.history ?? [];
@@ -169,6 +217,11 @@ export class ConsultantChatService {
   async generate(input: ConsultantProviderInput): Promise<ConsultantChatResponse> {
     const facts = selectConsultantInput(input);
     const markdown = this.markdown ?? await loadArtemKnowledge();
+    const learning = learningFacts(facts);
+    if (learning?.content) {
+      facts.matchedSections = [{ id: "learning_support", title: "Учебный процесс и поддержка", content: learning.content },
+        ...facts.matchedSections.slice(0, 4)];
+    }
     const faq = facts.faqMatch;
     const professional = facts.professional;
     const webResearchEligible = Boolean(professional?.professionalWebEligible);
@@ -211,7 +264,7 @@ export class ConsultantChatService {
     const directFactQuestion = /какой документ|что (?:я )?получу после обуч|можно (?:ли )?начать|когда (?:можно )?начать|что входит|содержан.*программ|как проходит (?:обуч|учеб)|как устроен.*(?:обуч|учеб)|как (?:я )?(?:буду )?учиться|формат обуч|обучение дистанционное|онлайн|офлайн|приезжать очно|очн(?:ые|ая|ое|ый).*?(?:занят|встреч|посещ)|другого города|другой страны|посещать институт|обучение дома|своем темпе|своём темпе|есть практика|практическ.*задани|сколько длится|продолжительность/i.test(facts.question);
     const policyMatrixQuestion = /как (?:записаться|поступить|попасть|оформить)|куда записываться|что делать дальше|скидк|промокод|акци|возврат|вернуть деньги|ближайш.*(?:старт|поток)|расписан|срок.*доступ|что такое.*(?:при[её]мк|строительн.*контрол)|что выбрать.*(?:стройэксперт|при[её]мк)|судебн.*эксперт|конкретн.*суд|(?:^|\s)сро(?:\s|[?.!,]|$)|гарант.*(?:работ|доход|заказ)|сколько.*час|чему учат/i.test(facts.question);
     const managerContactQuestion = /как со мной свяж|как связаться.*менеджер|свяжется менеджер/i.test(facts.question);
-    if (!professional?.mixedProductAndProfessional &&
+    if (!professional?.mixedProductAndProfessional && !learning &&
       (tariffComparisonQuestion || commercialQuestion || managerContactQuestion || directFactQuestion || policyMatrixQuestion)) return respond({
       message: faq?.policy === "KB" && faq.intent === "format_online_offline" ? faq.answer : consultantFallback(facts, markdown),
       isAI: false, provider: "fallback",
@@ -223,8 +276,12 @@ export class ConsultantChatService {
     const unrelated = /^(?:какая (?:будет )?погода|прогноз погоды|расскаж(?:и|ите) (?:мне )?анекдот)(?:[\s.!?,]|$)/i.test(facts.question);
     const previous = !shouldAttemptWebResearch && !unrelated &&
       (standalone === "off_topic" || standalone === "relevant_training_question") ? previousAnswer(facts) : undefined;
-    const intent = previous ? "relevant_training_question" : standalone;
-    const unknown = noMatch && !previous;
+    // Explicit questions can be about the course even without a keyword or prior exchange.
+    const question = /\?|^(?:есть ли|можно ли|как |когда |где |кто |почему |подскажите |интересует )/i.test(facts.question);
+    const consult = !unrelated && (previous || learning || question) &&
+      (standalone === "off_topic" || standalone === "relevant_training_question");
+    const intent = consult ? "relevant_training_question" : standalone;
+    const unknown = noMatch && !consult;
     if (["small_talk", "off_topic", "abusive_or_trolling"].includes(intent)) topLevelDomain = "OTHER";
     if (intent === "small_talk") return respond({ message: smallTalkReply(facts.question), isAI: false, provider: "fallback",
       matchedSectionIds: facts.matchedSections.map(section => section.id), fallbackReason: null });
@@ -264,7 +321,10 @@ export class ConsultantChatService {
       let message = await this.provider.generateConsultantReply(selectConsultantInput(providerFacts));
       if (typeof message !== "string" || !message.trim() || message.length > 6000) throw new DiagnosticAIError("AI_INVALID_RESULT");
       const offer = previous ? acceptedOffer(facts, previous) : undefined;
-      const guardedMessage = presentReply(guardInternalKnowledgeDisclosure(message), offer);
+      const guardedMessage = houseAdmissionGuard(presentReply(guardInternalKnowledgeDisclosure(message), offer), facts);
+      if (learning?.content && missesLearningFacts(guardedMessage, learning)) {
+        throw new DiagnosticAIError("AI_INVALID_RESULT");
+      }
       if (needsDiplomaClarification(facts)) {
         const asksAboutEducation = /(?:колледж|техникум|среднее профессиональное|СПО|учитесь|такой диплом)[^.?!]*\?/i.test(guardedMessage);
         if (!asksAboutEducation || /аттестат|при[её]мк[ауи] квартир|недоступн|не можете поступить/i.test(guardedMessage)) {
@@ -283,8 +343,10 @@ export class ConsultantChatService {
         matchedSectionIds: providerFacts.matchedSections.map(section => section.id), fallbackReason: null });
     } catch (error) {
       const commercialUnknown = /возврат|доступ.*материал|срок.*доступ|навсегда|бессроч/i.test(facts.question);
-      const fallbackMessage = previous ? continuationFallback(facts, previous, markdown, noMatch) :
-        genuineUnknown && !commercialUnknown ? unknownProgramFactReply(facts.question) : consultantFallback(facts, markdown);
+      const fallbackMessage = learning?.content || (learning ? "Формат занятий и связь с преподавателем именно на этой программе лучше уточнить у менеджера." :
+        previous ? continuationFallback(facts, previous, markdown, noMatch) :
+        consult && noMatch ? "Подскажите, о какой программе или задаче идёт речь?" :
+        genuineUnknown && !commercialUnknown ? unknownProgramFactReply(facts.question) : consultantFallback(facts, markdown));
       return respond({ message: fallbackMessage, isAI: false, provider: "fallback",
         matchedSectionIds: facts.matchedSections.map(section => section.id),
         fallbackReason: genuineUnknown ? "INSUFFICIENT_KNOWLEDGE" : faq ? null :
