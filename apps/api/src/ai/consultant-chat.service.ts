@@ -319,7 +319,9 @@ export class ConsultantChatService {
       (standalone === "off_topic" || standalone === "relevant_training_question");
     const intent = consult ? "relevant_training_question" : standalone;
     const unknown = noMatch && !consult;
-    if (["small_talk", "off_topic", "abusive_or_trolling"].includes(intent)) topLevelDomain = "OTHER";
+    // Asking the model to interpret an unfamiliar first question does not establish a course topic.
+    const domainIntent = previous || learning ? intent : standalone;
+    if (["small_talk", "off_topic", "abusive_or_trolling"].includes(domainIntent)) topLevelDomain = "OTHER";
     if (intent === "small_talk") return respond({ message: smallTalkReply(facts.question), isAI: false, provider: "fallback",
       matchedSectionIds: facts.matchedSections.map(section => section.id), fallbackReason: null });
     if (intent === "off_topic" || intent === "abusive_or_trolling") return respond({
