@@ -22,6 +22,8 @@ const UNKNOWN_PROGRAM_FACT = /лиценз|договор|возврат|сро�
 const TRAINING_TOPIC = /обуч|курс|программ|стройэксперт|приемк|приёмк|ижс|(?:^|\s)цен(?:а|у|ы|е|ой)(?:\s|[?.!,]|$)|дорог|деньг|стоим|стоит|стольк|рассроч|кредит|отсроч|оплат|платить|платеж|взнос|диплом|бумажк|документ|сертификат|квалификац|поступ|образован|дефект|эксперт|работ|трудоустр|гарант|клиент|заказ|доход|тариф|польз|зачем|получу|смогу|развод|маркетинг|дистанц|онлайн|офлайн|очн|приезжать|посещать институт|другого город|другой стран|дома|своем темпе|своём темпе|длится|практик|задан|промокод|скидк|возврат|запис|оформ|(?:^|\s)сро(?:\s|[?.!,]|$)|старт|расписан/i;
 const CONTEXTUAL_DISTRUST = /^(?:ты )?(?:вообще )?(?:что[ -]?нибудь знаешь|что то знаешь)|опять вода|ничего конкретного не сказал|это все\??$/i;
 
+export const isContextualDistrust = (value: string): boolean => CONTEXTUAL_DISTRUST.test(normalize(value));
+
 export function classifyConsultantIntent(rawQuestion: string, hasRetrievedTopic = false): ConsultantIntent {
   const question = rawQuestion.trim().toLowerCase().replace(/ё/g, "е");
   const relevant = hasRetrievedTopic || TRAINING_TOPIC.test(question);
@@ -30,6 +32,17 @@ export function classifyConsultantIntent(rawQuestion: string, hasRetrievedTopic 
   if (SMALL_TALK.test(question)) return "small_talk";
   if (PROFANITY.test(question)) return "abusive_or_trolling";
   return "off_topic";
+}
+
+// "Работа" can also mean coursework, construction work, or a person's current job.
+// Use the same distinction in retrieval, answer checks and the offline response.
+export function isEmploymentQuestion(value: string): boolean {
+  const q = normalize(value);
+  if (/трудоустр|ваканси|работодател.*наним|устроиться|устроюсь|устроят ли|куда (?:меня )?(?:возьмут|берут)|(?:куда|где) .{0,28}работать/.test(q)) return true;
+  const job = /(?:^| )работ[уаы](?: |$)/;
+  const coursework = /(?:итогов|экзаменационн|практическ|учебн|дипломн|контрольн|курсов|экспертн|строительн|ремонтн)[а-я]* работ[уы]|стоимость работ|качество работ/;
+  if (!job.test(q) || coursework.test(q)) return false;
+  return /(?:^| )(?:найд[уе]|найти|находят|поиск|искать|ищу|получить|получу|возьмут|берут|примут|устро|наним|нанять|шанс|перспектив|гарант|помога|поможете|реально ли|будет ли)/.test(q);
 }
 
 export function isConsultantChoiceQuestion(value: string): boolean {
@@ -89,8 +102,9 @@ export class ConsultantKnowledgeResolver {
     const houseAcceptance = diagnostic.program === "house_acceptance" || ["приемк ижс", "проверять частн дом", "дом перед покупк", "готовые дом", "разов проверк"].some(term => matches(question, term));
     const houseControl = diagnostic.program === "house_control" || (!houseAcceptance && ["вести стройк", "по этап", "сопровожден строительств", "строительн контрол ижс"].some(term => matches(question, term)));
     const choice = isConsultantChoiceQuestion(question);
-    const contextualDistrust = Boolean(diagnostic.program) && CONTEXTUAL_DISTRUST.test(question);
-    const hasTopic = !/погод|гороскоп/.test(question) && (faqMatches.length > 0 || choice || contextualDistrust || TRAINING_TOPIC.test(question) ||
+    const contextualDistrust = Boolean(diagnostic.program) && isContextualDistrust(question);
+    const employment = isEmploymentQuestion(question);
+    const hasTopic = !/погод|гороскоп/.test(question) && (employment || faqMatches.length > 0 || choice || contextualDistrust || TRAINING_TOPIC.test(question) ||
       this.sections.some(section => section.keywords.some(keyword => matches(question, keyword))));
     const intent = classifyConsultantIntent(input.question, hasTopic);
     const school = diagnostic.educationStatus === "no_higher_or_secondary_vocational" ||
@@ -113,7 +127,7 @@ export class ConsultantKnowledgeResolver {
     if (priceIntent) required.add("prices");
     if (benefitIntent) { required.add("role_benefit"); required.add("construction_expertise"); }
     if (documentIntent && !professionalIntent.professionalWebEligible) required.add("documents");
-    if (guaranteeIntent) { required.add("employment"); required.add("guarantees"); }
+    if (employment || guaranteeIntent) { required.add("employment"); required.add("guarantees"); }
     if (choice) {
       required.add("admission"); required.add("comparison");
       if (stroyPriority) required.add("stroyexpert");
