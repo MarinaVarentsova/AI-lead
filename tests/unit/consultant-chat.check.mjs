@@ -482,6 +482,41 @@ try {
     { role: "assistant", message: "Могу рассказать подробнее о стоимости обучения." }];
   const acceptedPrice = await run({ row: freeRow, history: tariffHistory, message: "давайте", aiReply: priceAnswer });
   assert.equal(acceptedPrice.message, priceAnswer);
+  const paymentHistory = [{ role: "user", message: "Есть рассрочка на Стройэксперт?" },
+    { role: "assistant", message: "Условия оплаты лучше уточнить у менеджера." }];
+  for (const [message, expected] of [
+    ["есть видео уроки?", /видео.*лекции/i],
+    ["Есть видеоуроки", /видео.*лекции/i],
+    ["есть связь с преподавателем ?", /обратная связь.*преподавател.*куратор/i],
+    ["в какое время проходит обучение?", /сами выбираете.*время/i],
+    ["есть живые встречи с преподавателем?", /обратная связь.*прямом эфире.*уточнить/i],
+    ["проводятся живые вебинары ?", /прямом эфире.*уточнить/i],
+    ["есть поддержка после обучения ?", /сообществе выпускников.*обмениваться опытом/i],
+    ["Есть видео и обратная связь с куратором?", /видео.*обратная связь.*куратор/i],
+  ]) {
+    for (const turns of [[], paymentHistory]) {
+      const answer = await run({ row: freeRow, history: turns, message });
+      assert.equal(captured.question, message);
+      assert.equal(captured.matchedSections[0].id, "learning_support");
+      assert.match(answer.message, expected, message);
+      assert.doesNotMatch(answer.message, /ушли от темы|запрошенный параметр/i);
+    }
+  }
+  const directReply = "Да, в личном кабинете есть видео по программе и схемы.";
+  assert.equal((await run({ row: freeRow, message: "Есть видеоуроки?", aiReply: directReply })).message, directReply);
+  const unknownWording = "А можно с телефона?";
+  await run({ row: freeRow, message: unknownWording, aiReply: "Возможность работы с телефона лучше уточнить у менеджера." });
+  assert.equal(captured.question, unknownWording);
+  const missedSupport = await run({ row: freeRow, message: "есть поддержка после обучения ?", aiReply: "Уточните у менеджера." });
+  assert.match(missedSupport.message, /сообществе выпускников/);
+  const falseWebinar = await run({ row: freeRow, message: "проводятся живые вебинары ?", aiReply: "Да, вебинары проходят каждую среду." });
+  assert.doesNotMatch(falseWebinar.message, /среду/);
+  const switched = await run({ row: freeRow, history: offerHistory, message: "Хочу проверять частные дома перед покупкой.",
+    aiReply: "Вам подойдёт «Приёмка ИЖС». Для этой программы не требуется среднее профессиональное или высшее образование." });
+  assert.match(switched.message, /Приёмка ИЖС.*образованию.*уточнить/i);
+  assert.doesNotMatch(switched.message, /не требуется/);
+  const houseVideo = await run({ row: freeRow, message: "Есть видеоуроки на Приёмке ИЖС?" });
+  assert.doesNotMatch(houseVideo.message, /Стройэксперт|есть видео/i);
   for (const message of ["Спасибо!", "Какой номер лицензии?", "Расскажи анекдот"]) {
     await run({ row: freeRow, history: offerHistory, message, aiReply: detailsReply });
     assert.equal(captured, undefined, message);
