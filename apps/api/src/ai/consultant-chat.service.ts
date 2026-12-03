@@ -99,6 +99,31 @@ export function guardInternalKnowledgeDisclosure(message: string): string {
   return [cleaned, MANAGER_REFERRAL].filter(Boolean).join(" ");
 }
 
+// Older conversations can contain several automatic refusals after a valid offer.
+function previousAnswer(input: ConsultantProviderInput): string | undefined {
+  const history = input.history ?? [];
+  let answer: string | undefined;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const row = history[i];
+    if (answer && row.role === "user") return answer;
+    if (row.role === "assistant" && row.message && row.message !== OFF_TOPIC_REPLY && row.message !== ABUSIVE_REPLY) {
+      answer ??= row.message;
+    }
+  }
+}
+
+function continuationFallback(input: ConsultantProviderInput, previous: string, markdown: string, noMatch: boolean): string {
+  if (/^(?:это )?(?:мне )?не подходит[.!?]*$/i.test(input.question)) {
+    return "Что именно вам не подходит в предложенном варианте?";
+  }
+  const accepted = /^(?:да[, ]+)?(?:расскаж(?:и|ите)|да(?:вайте)?|подробнее|продолжай(?:те)?)(?:[, ]+пожалуйста)?[.!?]*$/i.test(input.question);
+  const reminder = /(?:ты|вы).{0,24}(?:предлож|обещал).{0,32}(?:рассказ|подробн)/i.test(input.question);
+  if ((accepted || reminder) && /(?:рассказ|расскаж|объясн|подробн)[^.!?]*(?:содержани|чему учат|что входит)/i.test(previous)) {
+    return consultantFallback({ ...input, question: "Что входит в программу?" }, markdown);
+  }
+  return noMatch ? "Какую часть нашего разговора об обучении вы хотите уточнить?" : consultantFallback(input, markdown);
+}
+
 function unknownProgramFactReply(question: string): string {
   const q = question.toLowerCase();
   const parameter = /лиценз/.test(q) ? "номер и реквизиты лицензии" : /договор/.test(q) ? "условия договора" :
@@ -170,8 +195,14 @@ export class ConsultantChatService {
       isAI: false, provider: "fallback",
       matchedSectionIds: facts.matchedSections.map(section => section.id), fallbackReason: null,
     });
-    const unknown = facts.matchedSections.every(section => ["faq", "manager"].includes(section.id));
-    const intent = shouldAttemptWebResearch ? "relevant_training_question" : classifyConsultantIntent(facts.question, !unknown);
+    const noMatch = facts.matchedSections.every(section => ["faq", "manager"].includes(section.id));
+    const standalone = shouldAttemptWebResearch ? "relevant_training_question" : classifyConsultantIntent(facts.question, !noMatch);
+    // A retrieval miss on the last message does not classify the whole conversation.
+    const unrelated = /^(?:какая (?:будет )?погода|прогноз погоды|расскаж(?:и|ите) (?:мне )?анекдот)(?:[\s.!?,]|$)/i.test(facts.question);
+    const previous = !shouldAttemptWebResearch && !unrelated &&
+      (standalone === "off_topic" || standalone === "relevant_training_question") ? previousAnswer(facts) : undefined;
+    const intent = previous ? "relevant_training_question" : standalone;
+    const unknown = noMatch && !previous;
     if (["small_talk", "off_topic", "abusive_or_trolling"].includes(intent)) topLevelDomain = "OTHER";
     if (intent === "small_talk") return respond({ message: smallTalkReply(facts.question), isAI: false, provider: "fallback",
       matchedSectionIds: facts.matchedSections.map(section => section.id), fallbackReason: null });
@@ -229,7 +260,8 @@ export class ConsultantChatService {
         matchedSectionIds: providerFacts.matchedSections.map(section => section.id), fallbackReason: null });
     } catch (error) {
       const commercialUnknown = /возврат|доступ.*материал|срок.*доступ|навсегда|бессроч/i.test(facts.question);
-      const fallbackMessage = genuineUnknown && !commercialUnknown ? unknownProgramFactReply(facts.question) : consultantFallback(facts, markdown);
+      const fallbackMessage = previous ? continuationFallback(facts, previous, markdown, noMatch) :
+        genuineUnknown && !commercialUnknown ? unknownProgramFactReply(facts.question) : consultantFallback(facts, markdown);
       return respond({ message: fallbackMessage, isAI: false, provider: "fallback",
         matchedSectionIds: facts.matchedSections.map(section => section.id),
         fallbackReason: genuineUnknown ? "INSUFFICIENT_KNOWLEDGE" : faq ? null :
