@@ -424,7 +424,8 @@ try {
     assert.match(reply.message, /ваканси.*(?:опыт|образован|требован)/i);
     assert.doesNotMatch(reply.message, /по выбранной программе|аспект обучения|вы точно|вы обязательно|раз у вас нет опыта/i);
   }
-  for (const aiReply of [genericReply, "Вы точно найдёте работу после курса.", "На курсе научитесь оформлять заключения."]) {
+  for (const aiReply of [genericReply, "Вы точно найдёте работу после курса.", "На курсе научитесь оформлять заключения.",
+    "Институт не гарантирует трудоустройство. Для поиска первых заказов обратитесь к знакомым строителям."]) {
     const corrected = await run({ row: freeRow, history: nonConstruction, message: workQuestion, aiReply });
     assert.equal(corrected.fallbackReason, "AI_INVALID_RESULT");
     assert.match(corrected.message, /ваканси/i);
@@ -437,9 +438,20 @@ try {
   const firstJob = await run({ row: freeRow, message: workQuestion });
   assert.match(firstJob.message, /ваканси/i);
   assert.doesNotMatch(firstJob.message, /у вас нет строительного образования/i);
-  for (const message of ["Кто проверит итоговую работу?", "Какую работу я буду делать на курсе?", "Можно учиться без отрыва от работы?", "Где найти пример итоговой работы?"]) {
-    const study = await run({ row: freeRow, message, history: nonConstruction, aiReply: "Итоговую работу проверяет преподаватель." });
-    assert.doesNotMatch(study.message, /ваканси|гарантирует трудоустройство/i, message);
+  const afterJobs = [...nonConstruction, { role: "user", message: workQuestion }, { role: "assistant", message: practical }];
+  for (const [message, expected] of [
+    ["Кто проверяет итоговую работу?", /преподавател.*рецензи/i],
+    ["Кто проверит итоговую работу?", /проверяет преподаватель/i],
+    ["Какую работу я буду делать на курсе?", /итоговую работу.*практические задания/i],
+    ["Можно учиться без отрыва от работы?", /сами выбираете удобное время/i],
+    ["Где найти пример итоговой работы?", /примеры экспертных заключений/i],
+  ]) {
+    for (const aiReply of [undefined, "Посмотрите вакансии в вашем городе."]) {
+      const study = await run({ row: freeRow, message, history: afterJobs, aiReply });
+      assert.match(study.message, expected, message);
+      assert.doesNotMatch(study.message, /ваканси|гарантирует трудоустройство|не удалось/i, message);
+      assert.notEqual(captured.faqMatch?.intent, "career");
+    }
   }
   const diplomaQuestion = "У меня нет высшего образования. Я могу получить у вас диплом?";
   const clarification = await run({ row: freeRow, message: diplomaQuestion });

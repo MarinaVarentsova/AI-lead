@@ -108,12 +108,18 @@ function learningFacts(input: ConsultantProviderInput) {
     /поддерж|сопровожд|сообществ|чат|общени|консультир|помога/.test(q);
   const teacher = /преподавател|куратор|обратн[а-я]* связ|наставник/.test(q);
   const video = /видео|запис[ьи] (?:урок|заняти|лекци)/.test(q);
-  const time = /в какое время|во сколько|когда (?:идут|проходят) (?:уроки|занятия)|по вечерам|по выходным/.test(q);
-  if (!(live || alumni || teacher || video || time)) return undefined;
   const expert = input.diagnosticContext.includes("program=construction_expertise");
+  const time = /в какое время|во сколько|когда (?:идут|проходят) (?:уроки|занятия)|по вечерам|по выходным|без отрыва от работы|совмещать (?:с )?работ/.test(q);
+  const coursework = expert && !input.professional?.intent &&
+    /итогов[а-я]* (?:экспертн[а-я]* )?работ|провер[а-я]* .{0,24}задани|какую работу .{0,25}на курсе|исправить замечания|будет (?:ли )?рецензия/.test(q);
+  if (!(live || alumni || teacher || video || time || coursework)) return undefined;
   const parts: string[] = [];
   if (expert && video) parts.push("Да, на «Стройэксперте» есть видео. В личном кабинете также доступны текстовые лекции, схемы и примеры заключений.");
-  if (expert && (teacher || live)) parts.push("Во время обучения на «Стройэксперте» есть обратная связь с преподавателями и кураторами. Преподаватель проверяет итоговую работу, даёт рецензию, и замечания можно исправить.");
+  if (coursework) {
+    parts.push("На «Стройэксперте» итоговую работу проверяет преподаватель. Вы готовите экспертное заключение, получаете рецензию и можете исправить замечания. В программе есть практические задания и примеры экспертных заключений.");
+  } else if (expert && (teacher || live)) {
+    parts.push("Во время обучения на «Стройэксперте» есть обратная связь с преподавателями и кураторами. Преподаватель проверяет итоговую работу, даёт рецензию, и замечания можно исправить.");
+  }
   if (expert && (time || live)) parts.push("Занятия проходят дистанционно. Вы сами выбираете удобное время в пределах срока обучения.");
   if (expert && live) parts.push("Будут ли встречи в прямом эфире и когда они проходят, лучше уточнить у менеджера.");
   if (alumni) {
@@ -122,7 +128,7 @@ function learningFacts(input: ConsultantProviderInput) {
     }
     parts.push("После обучения можно общаться в профессиональном сообществе выпускников, обсуждать рабочие задачи, обмениваться опытом и контактами.");
   }
-  return { live, alumni, expert, teacher, video, time, content: parts.join(" ") };
+  return { live, alumni, expert, teacher, video, time, coursework, content: parts.join(" ") };
 }
 
 function missesLearningFacts(answer: string, facts: NonNullable<ReturnType<typeof learningFacts>>): boolean {
@@ -130,7 +136,8 @@ function missesLearningFacts(answer: string, facts: NonNullable<ReturnType<typeo
   if (facts.alumni && !/сообществ/i.test(answer)) return true;
   if (!facts.expert) return false;
   if (facts.video && (!/видео/i.test(answer) || /видео[^.?!]{0,25}(?:нет|не предусмотрен)/i.test(answer))) return true;
-  if (facts.teacher && !/обратн[а-я]* связ|куратор/i.test(answer)) return true;
+  if (facts.coursework && !/преподавател/i.test(answer)) return true;
+  if (facts.teacher && !facts.coursework && !/обратн[а-я]* связ|куратор/i.test(answer)) return true;
   if (facts.time && !/удобн|индивидуальн|самостоятельн|сами выбира/i.test(answer)) return true;
   return facts.live && (!/уточн|не могу подтвердить/i.test(answer) ||
     /^(?:да|нет)[,!.]|(?:встречи|вебинары) (?:не )?(?:проводятся|проходят|предусмотрены)|каждую неделю/i.test(answer));
@@ -254,6 +261,11 @@ export class ConsultantChatService {
     const markdown = this.markdown ?? await loadArtemKnowledge();
     const learning = learningFacts(facts);
     const employment = isEmploymentQuestion(facts.question);
+    // A weak FAQ hit on "работа" must not override a question about study or scheduling.
+    if (!employment && (learning?.coursework || learning?.time) && facts.faqMatch?.intent === "career") {
+      facts.matchedSections = facts.matchedSections.filter(section => !section.id.startsWith("faq:"));
+      delete facts.faqMatch;
+    }
     if (learning?.content) {
       facts.matchedSections = [{ id: "learning_support", title: "Учебный процесс и поддержка", content: learning.content },
         ...facts.matchedSections.slice(0, 4)];
@@ -361,7 +373,7 @@ export class ConsultantChatService {
       if (typeof message !== "string" || !message.trim() || message.length > 6000) throw new DiagnosticAIError("AI_INVALID_RESULT");
       const offer = previous ? acceptedOffer(facts, previous) : undefined;
       const guardedMessage = houseAdmissionGuard(presentReply(guardInternalKnowledgeDisclosure(message), offer), facts);
-      if (employment && (!/ваканси|работодател|трудоустр|на[йи]м|найти работу|поиск[а-я]* работ|взять на работу|устроиться|предложени[а-я]* о работе/i.test(guardedMessage) ||
+      if (employment && (!/ваканси|работодател|найм|собеседован|резюме|отклик|нанима|требован[а-я]* к кандидат|взять на работу|предложени[а-я]* о работе/i.test(guardedMessage) ||
           /(?:точно|обязательно|гарантированно) (?:найд[её]те работу|устроитесь|трудоустроитесь)|(?:мы|институт) гарантиру[а-я]* (?:вам )?(?:работу|трудоустройство)/i.test(guardedMessage))) {
         throw new DiagnosticAIError("AI_INVALID_RESULT");
       }
