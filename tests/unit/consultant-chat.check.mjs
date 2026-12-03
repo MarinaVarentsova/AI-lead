@@ -436,6 +436,45 @@ try {
     const reply = await run({ row: freeRow, message, history: diplomaHistory });
     assert.match(reply.message, expected);
   }
+  const offerHistory = [
+    { role: "user", message: "У меня только школьный аттестат, сейчас нигде не учусь" },
+    { role: "assistant", message: "Для какой работы вам нужен документ?" },
+    { role: "user", message: "хочу квартиры принимать" },
+    { role: "assistant", message: "Вам подойдёт программа «Приёмка квартир». Если хотите, могу подробнее рассказать о содержании программы." },
+  ];
+  const detailsReply = "На «Приёмке квартир» вы учитесь замечать дефекты и оформлять результаты осмотра для заказчика.";
+  const objectionReply = "Что именно вам не подходит в предложенной программе?";
+  for (const message of ["расскажи", "Расскажите, пожалуйста", "давайте", "подробнее", "да", "мне не подходит", "а другое?"]) {
+    const aiReply = /не подходит|другое/.test(message) ? objectionReply : detailsReply;
+    const reply = await run({ row: freeRow, history: offerHistory, message, aiReply });
+    assert.equal(reply.isAI, true, message);
+    assert.equal(reply.message, aiReply);
+    assert.deepEqual(captured.history, offerHistory);
+    assert.match(captured.diagnosticContext, /program=apartment_acceptance/);
+  }
+  const oldRefusal = "Похоже, мы ушли от темы обучения. Я здесь, чтобы помочь выбрать подходящую программу. Сформулируйте вопрос в этом контексте — буду рад проконсультировать.";
+  const reminder = "ты же сам предложить рассказать подробнее";
+  const interrupted = [...offerHistory, ...["расскажи", reminder].flatMap(message => [
+    { role: "user", message }, { role: "assistant", message: oldRefusal },
+  ])];
+  const resumed = await run({ row: freeRow, history: interrupted, message: reminder, aiReply: detailsReply });
+  assert.equal(resumed.message, detailsReply);
+  assert.deepEqual(captured.history, interrupted);
+  for (const message of ["расскажи", reminder]) {
+    const offline = await run({ row: freeRow, history: interrupted, message });
+    assert.match(offline.message, /при[её]мка квартир.*осмотр/i);
+  }
+  const privateHistory = [{ role: "user", message: "Почта test@example.org" },
+    { role: "assistant", message: "Что вас интересует?" }, ...interrupted];
+  await run({ row: freeRow, history: privateHistory, message: "а дальше?", aiReply: detailsReply });
+  assert.equal(captured.history.length, privateHistory.length);
+  assert.doesNotMatch(JSON.stringify(captured.history), /test@example/);
+  const objection = await run({ row: freeRow, history: offerHistory, message: "мне не подходит" });
+  assert.match(objection.message, /что именно.*не подходит.*\?/i);
+  for (const message of ["Спасибо!", "Какой номер лицензии?", "Расскажи анекдот"]) {
+    await run({ row: freeRow, history: offerHistory, message, aiReply: detailsReply });
+    assert.equal(captured, undefined, message);
+  }
   for (const name of ["Премиум + ИЖС", "Премиум+ИЖС", "Премиум плюс ИЖС", "Премиум с ИЖС"]) {
     const reply = await run({ row: freeRow, message: "Сколько стоит " + name + "?" });
     assert.match(reply.message, /99 000/);
