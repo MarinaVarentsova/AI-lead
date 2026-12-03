@@ -536,6 +536,27 @@
 .manager-form-modal__widget-shell { min-height: min(640px, 70vh); margin-top: 18px; }
 .manager-form-modal__widget { display: block; width: 100%; min-height: min(640px, 70vh); }
 .manager-form-modal__widget iframe { display: block; width: 100%; min-height: min(640px, 70vh); border: 0; }
+/* Bitrix24 loads its own theme after the site stylesheet. Scope overrides to this dialog. */
+.manager-form-modal__widget .b24-form-btn-block button.b24-form-btn[type="submit"] {
+  background: linear-gradient(135deg, #f5bd34, #e9a921) !important;
+  color: #17362f !important;
+  border: 1px solid #d19319 !important;
+  border-radius: 11px !important;
+  box-shadow: 0 9px 18px rgba(167,119,19,.15);
+}
+.manager-form-modal__widget .b24-form-btn-block button.b24-form-btn[type="submit"]:enabled:hover {
+  background: linear-gradient(135deg, #facb57, #efb32e) !important;
+}
+.manager-form-modal__widget .b24-form-btn-block button.b24-form-btn[type="submit"]:focus-visible {
+  outline: 3px solid #073d33 !important;
+  outline-offset: 3px;
+}
+.manager-form-modal__widget .b24-form-border-bottom { border-bottom-color: #e9a921 !important; }
+.manager-form-modal__widget a.b24-form-field-agreement-link {
+  color: #0a6152 !important;
+  text-decoration: underline;
+}
+.manager-form-modal__widget input[type="checkbox"] { accent-color: #0a6152; }
 .manager-form-modal__state button, .manager-form-modal__success button {
   min-height: 50px;
   border-radius: 12px;
