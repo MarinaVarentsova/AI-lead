@@ -7,7 +7,20 @@ import { fallbackReply } from "./artem-policy";
 import { loadArtemKnowledge } from "./artem-knowledge";
 import { YandexProfessionalWebResearchService, type ProfessionalWebResearchService } from "./professional-web-research";
 
+function needsDiplomaClarification(input: ConsultantProviderInput): boolean {
+  if (!input.diagnosticContext.includes("program=construction_expertise") ||
+      input.diagnosticContext.includes("educationStatus=")) return false;
+  if (!/диплом|переподготовк|поступ/i.test(input.question) ||
+      !/нет высшего|без высшего|высшего(?: образования)? (?:у меня )?нет/i.test(input.question)) return false;
+  const details = /колледж|техникум|училищ|(?:^|\s)спо(?:\s|[.,!?]|$)|средн[а-яё]* профессиональн|аттестат|учусь|студент|при[её]мк|иностранн|зарубежн/i;
+  return !details.test(input.question) &&
+    !input.history?.some(row => row.role === "user" && details.test(row.message));
+}
+
 export function consultantFallback(input: ConsultantProviderInput, markdown: string): string {
+  if (needsDiplomaClarification(input)) {
+    return "Высшее образование для «Стройэксперта» необязательно. Если у вас есть диплом колледжа или техникума любой специальности, после успешного завершения программы вы получите диплом о профессиональной переподготовке. У вас уже есть такой диплом или вы сейчас учитесь?";
+  }
   const program = /program=(construction_expertise|apartment_acceptance|house_acceptance|house_control|house_unspecified|acceptance_choice)/.exec(input.diagnosticContext)?.[1] as ArtemProgram | undefined;
   return fallbackReply(markdown, program ?? (/targetTasks=apartment_house_acceptance|no_professional_education/.test(input.diagnosticContext) ? "apartment_acceptance" : "construction_expertise"),
     input.question, input.history ?? [], input.diagnosticContext);
@@ -198,6 +211,12 @@ export class ConsultantChatService {
       let message = await this.provider.generateConsultantReply(selectConsultantInput(providerFacts));
       if (typeof message !== "string" || !message.trim() || message.length > 6000) throw new DiagnosticAIError("AI_INVALID_RESULT");
       const guardedMessage = guardInternalKnowledgeDisclosure(message);
+      if (needsDiplomaClarification(facts)) {
+        const asksAboutEducation = /(?:колледж|техникум|среднее профессиональное|СПО|учитесь|такой диплом)[^.?!]*\?/i.test(guardedMessage);
+        if (!asksAboutEducation || /аттестат|при[её]мк[ауи] квартир|недоступн|не можете поступить/i.test(guardedMessage)) {
+          throw new DiagnosticAIError("AI_INVALID_RESULT");
+        }
+      }
       if (/Пользователь имеет|рекомендация должна|no_professional_education|recommendedTrack|diagnosticContext/i.test(guardedMessage) ||
         /(?:оставьте|напишите|пришлите|укажите|сообщите)[^.!?]{0,50}(?:телефон|номер|email|e-mail|telegram|телеграм|whatsapp|ватсап|контакт)|как с вами связаться/i.test(guardedMessage)) throw new DiagnosticAIError("AI_INVALID_RESULT");
       if (facts.diagnosticContext.includes("no_professional_education") &&
