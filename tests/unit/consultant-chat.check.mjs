@@ -408,6 +408,39 @@ try {
   const freeDialogue = await run({ row: { ...fixture.row, freeDialogue: true }, message: "Сколько стоит Стройэксперт?" });
   assert.match(freeDialogue.message, /14 900/);
   const freeRow = { ...fixture.row, freeDialogue: true };
+  const nonConstruction = [
+    { role: "user", message: "у меня нет строительного образования" },
+    { role: "assistant", message: "Для поступления на «Стройэксперт» подходит диплом любого профиля." },
+  ];
+  const workQuestion = "а найду ли после работу";
+  const genericReply = "По выбранной программе могу подтвердить следующее: На программе можно учиться исследовать дефекты, работать с технической документацией и готовить экспертное заключение. Уточните, какой именно аспект обучения хотите разобрать.";
+  for (const message of [workQuestion, "найду ли я работу?", "А смогу ли устроиться после курса?",
+    "Возьмут ли меня на работу без опыта?", "Куда меня возьмут без опыта?", "Работу потом реально найти?",
+    "А куда пойти работать?", "Трудно ли будет трудоустроиться?", "Есть вакансии для новичков?"]) {
+    const reply = await run({ row: freeRow, message, history: nonConstruction });
+    assert.ok(captured?.matchedSections.some(s => s.id === "employment"), message);
+    assert.equal(reply.fallbackReason, "AI_CONFIGURATION_ERROR", message);
+    assert.match(reply.message, /не гарантирует|гарантировать.*нельзя/i);
+    assert.match(reply.message, /ваканси.*(?:опыт|образован|требован)/i);
+    assert.doesNotMatch(reply.message, /по выбранной программе|аспект обучения|вы точно|вы обязательно|раз у вас нет опыта/i);
+  }
+  for (const aiReply of [genericReply, "Вы точно найдёте работу после курса.", "На курсе научитесь оформлять заключения."]) {
+    const corrected = await run({ row: freeRow, history: nonConstruction, message: workQuestion, aiReply });
+    assert.equal(corrected.fallbackReason, "AI_INVALID_RESULT");
+    assert.match(corrected.message, /ваканси/i);
+  }
+  const practical = "Гарантировать трудоустройство нельзя. Посмотрите вакансии помощника эксперта и сравните требования к стажу и образованию.";
+  const aiJobs = await run({ row: freeRow, history: nonConstruction, message: workQuestion, aiReply: practical });
+  assert.equal(aiJobs.message, practical);
+  assert.equal(aiJobs.isAI, true);
+  assert.deepEqual(captured.history, nonConstruction);
+  const firstJob = await run({ row: freeRow, message: workQuestion });
+  assert.match(firstJob.message, /ваканси/i);
+  assert.doesNotMatch(firstJob.message, /у вас нет строительного образования/i);
+  for (const message of ["Кто проверит итоговую работу?", "Какую работу я буду делать на курсе?", "Можно учиться без отрыва от работы?", "Где найти пример итоговой работы?"]) {
+    const study = await run({ row: freeRow, message, history: nonConstruction, aiReply: "Итоговую работу проверяет преподаватель." });
+    assert.doesNotMatch(study.message, /ваканси|гарантирует трудоустройство/i, message);
+  }
   const diplomaQuestion = "У меня нет высшего образования. Я могу получить у вас диплом?";
   const clarification = await run({ row: freeRow, message: diplomaQuestion });
   assert.match(clarification.message, /колледж.*техникум.*\?/is);
@@ -1029,7 +1062,8 @@ try {
   };
   let evaluatorAttempts = 0;
   const fakeProvider = new YandexAIProvider({});
-  fakeProvider.generateConsultantReply = async () => "Подтверждённый ответ по выбранной программе.";
+  fakeProvider.generateConsultantReply = async input =>
+    input.matchedSections.some(section => section.id === "employment") ? practical : "Подтверждённый ответ по выбранной программе.";
   fakeProvider.generateStructured = async (prompt) => {
     if (prompt.includes("systemicProblems")) return runAssessment;
     evaluatorAttempts += 1;
