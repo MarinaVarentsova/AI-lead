@@ -148,7 +148,7 @@ export class ConsultantKnowledgeResolver {
       const reason: string[] = hits.length ? ["question_topic"] : [];
       if (required.has(section.id)) { score += 1000; reason.push("required_related_rule"); }
       if (section.sources.some(source => faqSources.has(source))) { score += 200; reason.push("faq_kb_reference"); }
-      if (school && (section.id === "school_restriction" || section.id === "apartment_acceptance")) {
+      if (school && required.has(section.id) && (section.id === "school_restriction" || section.id === "apartment_acceptance")) {
         score += 1000; reason.push("school_guard_priority");
       }
       if (stroyPriority && section.id === "stroyexpert") { score += 30; reason.push("diagnostic_track_priority"); }
