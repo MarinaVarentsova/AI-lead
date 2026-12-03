@@ -361,7 +361,7 @@ try {
   });
   assert.match(judicialDocument.message, /сертификаты и удостоверения.*не заменяют диплом.*не дают самостоятельной новой квалификации/i);
   const thinking = await run({ message: "Я пока подумаю" });
-  assert.match(thinking.message, /Если появятся вопросы.*помогу разобраться/i);
+  assert.equal(thinking.message, "Конечно.");
   assert.doesNotMatch(thinking.message, /стоимость или|вопрос сроков/i);
   assert.ok(examples[0].answer.includes("14 900"), "known price must be answered before any CTA");
   const formerPremiumPayment = await run({ message: "9 330 — это весь курс?" });
@@ -477,6 +477,43 @@ try {
   const repeatedOffer = await run({ row: freeRow, history: interrupted, message: reminder,
     aiReply: detailsReply + " Стоимость обучения зависит от тарифа. Точный выдаваемый документ и рассрочку уточните у менеджера. Если хотите, могу подробнее рассказать о программе." });
   assert.equal(repeatedOffer.message, detailsReply);
+  const orderAdvice = "Начните с одной услуги. Покажите знакомым риелторам пример отчёта об осмотре квартиры.";
+  const employmentHistory = [
+    { role: "user", message: "Вы помогаете с трудоустройством после обучения?" },
+    { role: "assistant", message: "Возможны совместные проекты. Если хотите, могу рассказать подробнее, как развивать практику и искать первые заказы — уточните, что именно интересует." },
+  ];
+  for (const ending of [
+    "Если хотите, могу рассказать подробнее про конкретные шаги для вашей ситуации — уточните, что именно интересует.",
+    "Если хотите, я могу помочь с поиском первых заказов.",
+    "Могу также подсказать, с чего начать. Что именно вас интересует?",
+    "Хотите, расскажу подробнее?",
+    "Если нужно, подскажу, что делать дальше.",
+    "Если остались вопросы, обращайтесь!",
+    "Могу помочь с выбором. Если хотите, могу рассказать подробнее.",
+  ]) {
+    const answer = await run({ row: freeRow, history: employmentHistory, message: "как искать заказы", aiReply: orderAdvice + " " + ending });
+    assert.equal(answer.message, orderAdvice, ending);
+    assert.equal(answer.isAI, true);
+  }
+  const firstTurnOffer = await run({ row: freeRow, message: "Где брать заказы?",
+    aiReply: orderAdvice + " Если хотите, могу подсказать, как найти клиентов." });
+  assert.equal(firstTurnOffer.message, orderAdvice);
+  const emptyOffer = await run({ row: freeRow, message: "Есть видеоуроки?", aiReply: "Если хотите, могу рассказать подробнее." });
+  assert.match(emptyOffer.message, /есть видео/i);
+  for (const aiReply of [
+    "Если хотите работать с квартирами, начните с осмотра отделки.",
+    "После занятия проверьте замечания. Если остались вопросы, обратитесь к куратору.",
+    "Если хотите узнать точную дату, воспользуйтесь кнопкой «Связаться с менеджером».",
+    "Подскажу, с чего начать. Подготовьте пример отчёта и покажите его риелтору.",
+    "Риелторы могут помочь с поиском первых заказов.",
+    "Вы уже работали на стройке или начинаете с нуля?",
+    "Вы окончили колледж или техникум либо сейчас учитесь?",
+    "Хотите проверять готовый дом или контролировать стройку по этапам?",
+    "Уточните, какой объект планируете проверять — квартиру или дом?",
+  ]) {
+    const answer = await run({ row: freeRow, history: employmentHistory, message: "как искать заказы", aiReply });
+    assert.equal(answer.message, aiReply);
+  }
   const priceAnswer = "Стоимость обучения зависит от тарифа. Базовый стоит 28 000 ₽.";
   const tariffHistory = [...offerHistory, { role: "user", message: "А что по оплате?" },
     { role: "assistant", message: "Могу рассказать подробнее о стоимости обучения." }];
@@ -610,7 +647,7 @@ try {
   const installments = await run({
     message: "Рассрочка точно беспроцентная и без первого взноса?",
   });
-  assert.equal(installments.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Я могу помочь с этим — воспользуйтесь кнопкой «Связаться с менеджером».");
+  assert.equal(installments.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Воспользуйтесь кнопкой «Связаться с менеджером».");
   assert.doesNotMatch(installments.message, /\d|телефон|email|telegram|whatsapp|задайте/i);
   const refund = await run({
     message: "Если передумаю, гарантированно вернёте всю сумму?",
@@ -778,7 +815,7 @@ try {
     history: completeHistory,
     message: "Есть рассрочка?",
   });
-  assert.equal(managerReply.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Я могу помочь с этим — воспользуйтесь кнопкой «Связаться с менеджером».");
+  assert.equal(managerReply.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Воспользуйтесь кнопкой «Связаться с менеджером».");
   const afterManager = await run({
     row: qualified,
     history: [...completeHistory, { role: "user", message: "Есть рассрочка?" }, { role: "assistant", message: managerReply.message }],
@@ -829,7 +866,7 @@ try {
     row: qualified,
     message: "Сколько платить в месяц?",
   });
-  assert.equal(monthly.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Я могу помочь с этим — воспользуйтесь кнопкой «Связаться с менеджером».");
+  assert.equal(monthly.message, "Условия оплаты, рассрочки, кредита или отсрочки лучше уточнить у менеджера. Воспользуйтесь кнопкой «Связаться с менеджером».");
   const mixedPrice = await run({
     row: qualified,
     history: [

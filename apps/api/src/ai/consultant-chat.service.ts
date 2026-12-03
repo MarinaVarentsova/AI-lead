@@ -168,6 +168,33 @@ function acceptedOffer(input: ConsultantProviderInput, previous: string): string
     /(?:могу|хотите|рассказ|расскаж|объясн|подробн)/i.test(sentence));
 }
 
+// Remove only closing invitations. A concrete question about the visitor's goal or
+// qualifications and conditional advice ("Если хотите работать ...") must survive.
+const OFFER_INTRO = /^(?:если (?:вы )?(?:хотите|нужно|нужны подробности|интересно|будет интересно|понадобится)|при желании|хотите)[, —–-]+\s*/i;
+const HELP_OFFER = /^(?:я )?(?:(?:также |ещё )?могу (?:вам |ещё |также |подробнее |дополнительно )*(?:рассказать|помочь|подсказать|объяснить|пояснить|разобрать|уточнить|показать|сравнить|подобрать)|(?:с удовольствием |рад |готов )(?:помочь|подсказать|рассказать))/i;
+const OPEN_INVITE = /^(?:(?:уточните,? )?что (?:именно )?(?:вас )?интересует|чем (?:я )?могу (?:вам )?помочь|хотите (?:узнать )?подробнее)[?!.]*$/i;
+const MORE_QUESTIONS = /^если (?:у вас )?(?:остались|возникнут|есть|появятся) (?:ещё |другие |дополнительные )?вопросы[^.!?]*[, —–-]+(?:обращайтесь|задавайте|пишите|(?:я )?помогу(?: разобраться)?)[!.]*$/i;
+
+function isHelpOffer(sentence: string): boolean {
+  const body = sentence.replace(OFFER_INTRO, "");
+  return HELP_OFFER.test(body) || (body !== sentence && /^(?:я )?(?:подскажу|расскажу|помогу|объясню|поясню)/i.test(body));
+}
+
+function withoutInvitations(message: string): string {
+  const text = message.trim().replace(/Я могу помочь с этим\s*[—–-]\s*воспользуйтесь кнопкой/gi, "Воспользуйтесь кнопкой");
+  const sentences = text.split(/(?<=[.!?])(?=\s)/);
+  while (sentences.length) {
+    const last = sentences[sentences.length - 1].trim();
+    if (isHelpOffer(last) || (sentences.length > 1 && (OPEN_INVITE.test(last) || MORE_QUESTIONS.test(last)))) {
+      sentences.pop();
+      continue;
+    }
+    break;
+  }
+  return sentences.join("").trim()
+    .replace(/\s+[—–-]\s+(?:я )?(?:подскажу|помогу|расскажу)(?: более)? (?:конкретные шаги|подробнее|с выбором)[.!]?$/i, ".");
+}
+
 function presentReply(message: string, offer?: string): string {
   const answer = message.replace(/^Поняла(?=[,.!\s])/i, "Понял");
   if (!offer) return answer;
@@ -175,7 +202,6 @@ function presentReply(message: string, offer?: string): string {
     !/цен[аыуе]|стоимост|оплат|рассроч|тариф|услови|документ/i.test(offer);
   const sentences = answer.split(/(?<=[.!?])\s+/);
   const relevant = sentences.filter(sentence => {
-    if (/^(?:если хотите,? )?(?:я )?могу (?:ещё |также |подробнее )?(?:рассказ|объясн)/i.test(sentence)) return false;
     if (!contentOnly) return true;
     const payment = /^(?:стоимость (?:обучени|программ|курс)|условия рассрочки|цена курса)/i.test(sentence);
     const referral = /менеджер/i.test(sentence) && /рассроч|срок обучени|состав тариф|выдаваемый документ|связаться с менеджером/i.test(sentence);
@@ -243,14 +269,15 @@ export class ConsultantChatService {
       faqSimilarity: faq.similarity, kbReference: faq.kbReference, sourceVersion: facts.sourceVersion } :
       { faqMatchUsed: false, sourceVersion: facts.sourceVersion };
     const respond = (response: ConsultantChatResponse): ConsultantChatResponse => {
-      const safeMessage = guardInternalKnowledgeDisclosure(response.message);
+      const safeMessage = withoutInvitations(guardInternalKnowledgeDisclosure(response.message));
+      if (!safeMessage && response.isAI) throw new DiagnosticAIError("AI_INVALID_RESULT");
       const presentation = professional?.intent ? postProcessProfessionalAnswer(safeMessage, {
         question: facts.question, sources: webSources, allowManagerReferral: Boolean(professional.mixedProductAndProfessional),
       }) : null;
       const answerSource = response.answerSource ?? (webResearchUsed ? (professional?.mixedProductAndProfessional ? "mixed" : "professional_web") :
         faq?.policy === "MANAGER" ? "manager" : faq && kbSectionsUsed.length ? "faq_and_kb" : faq ? "faq" :
           kbSectionsUsed.length ? "kb" : response.fallbackReason === "INSUFFICIENT_KNOWLEDGE" ? "manager" : "fallback");
-      return ({ ...response, message: presentation?.message ?? safeMessage,
+      return ({ ...response, message: presentation?.message ?? (safeMessage || "Какую программу вы рассматриваете?"),
       ...(presentation ? presentation : {}), ...faqMeta, answerSource, kbSectionsUsed, topLevelDomain,
       classifiedIntent: professional?.intent ?? faq?.intent ?? null,
       webResearchEligible, webResearchUsed, webResearchIntent: professional?.intent ?? undefined,
