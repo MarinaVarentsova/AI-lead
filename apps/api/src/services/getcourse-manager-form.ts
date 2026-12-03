@@ -131,7 +131,7 @@ export function formatGetCourseManagerComment(
       (turn) =>
         `${turn.role === "user" ? "Пользователь" : "Артём"}: ${turn.text}`,
     )
-    .join("\n");
+    .join(context.diagnostic ? "\n" : "\n\n");
   const source = [
     context.utmSource && `UTM source: ${context.utmSource}`,
     context.utmMedium && `UTM medium: ${context.utmMedium}`,
@@ -148,7 +148,7 @@ export function formatGetCourseManagerComment(
     context.managerCtaContent &&
       `manager CTA content: ${context.managerCtaContent}`,
   ].filter((value): value is string => Boolean(value));
-  return [
+  const details = context.diagnostic ? [
     `1. Сфера деятельности: ${context.diagnostic.currentArea}`,
     `2. Роль: ${context.diagnostic.currentRole}`,
     `3. Образование: ${context.diagnostic.educationStatus}`,
@@ -160,6 +160,12 @@ export function formatGetCourseManagerComment(
     "",
     "6. Полный диалог:",
     transcript || "Дополнительных вопросов не было.",
+  ] : [
+    ...(context.dialogSummary ? [context.dialogSummary] : []),
+    ...(transcript ? [...(context.dialogSummary ? [""] : []), "Полный диалог:", transcript] : []),
+  ];
+  return [
+    ...details,
     "",
     "Session ID:",
     context.sessionId,
